@@ -702,7 +702,7 @@
       const httpOnly = /^http:/i.test(s.url) && SECURE;
       if (/NotAllowed/.test(e.message)) { $('#np-meta').textContent = 'Press ▶ to listen.'; return; }
       $('#np-meta').innerHTML = httpOnly
-        ? `This station only broadcasts over plain http. <a href="${esc(s.url)}" target="_blank" rel="noopener">Open the stream in a tab ↗</a>`
+        ? 'This station only streams over an insecure (http) connection, so it cannot play on the secure site. Try the next one (→).'
         : 'No signal — the station may be off the air. Try the next one (→).';
     }
   }
@@ -884,7 +884,7 @@
     const g = $('#rx-layer'); g.innerHTML = '';
     if (state.mode !== 'shortwave') return;
     const frag = document.createDocumentFragment(); const pickSet = new Set(picks);
-    state.kiwi.forEach((k, i) => {
+    if (!SECURE) state.kiwi.forEach((k, i) => {
       const pick = pickSet.has(k);
       frag.appendChild(circle('rx' + (pick ? ' pick' : '') + (k.users >= k.max ? ' busy' : ''), k.lat, k.lon, pick ? 2.4 : 1.05, { i }));
     });
@@ -925,6 +925,7 @@
   }
   const kiwiMode = (b) => (!b ? 'am' : b.lng === '-CW' ? 'cw' : /^-(TY|HF|DG)/.test(b.lng) ? 'usb' : 'am');
   const kiwiUrl = (k, b) => b ? `${k.url}/?f=${b.khz}${kiwiMode(b)}z10` : k.url + '/';
+  const uberUrl = (r, b) => { const m = liveMode(b), bw = { am: [-5000, 5000], usb: [100, 2800], cwu: [400, 900] }[m] || [-5000, 5000]; return `https://${r.host}/?freq=${Math.round(b.khz * 1000)}&mode=${m}&bwl=${bw[0]}&bwh=${bw[1]}`; };
   const twenteUrl = (b) => `http://websdr.ewi.utwente.nl:8901/?tune=${b.khz}${kiwiMode(b)}`;
 
   function selectBroadcast(b, { fromDial = false, focus = false } = {}) {
@@ -985,10 +986,13 @@
         <dt>TO YOU</dt><dd>${b.km != null ? `${Math.round(b.km).toLocaleString()} km · ${Math.round(b.dark * 100)}% of the path in darkness · ${verdict}` : 'transmitter site unknown'}</dd>
       </dl>
       <details class="more"><summary>More ways to listen</summary>
-        <p class="fine">Full receiver controls (waterfall, filters) in the receiver's own page:</p>
-        <div class="rxs">${inTarget.map((k) => rxBtn(k, 'KiwiSDR near the target')).join('')}${mine.map((k) => rxBtn(k, 'KiwiSDR closest to you')).join('')}</div>
+        <p class="fine">The receiver's own page, with waterfall and filters, tuned to this station:</p>
+        <div class="rxs">${live.slice(0, 3).map((r) => `<a class="rx-btn" href="${esc(uberUrl(r, b))}" target="_blank" rel="noopener" data-full="${esc(r.host)}">
+          <span class="a">${esc(r.callsign || r.name)} · ${esc(r.loc || r.cc)}</span><span class="b">UberSDR · secure connection${probedSnr(b, r.host) != null ? ` · ${Math.max(0, Math.round(probedSnr(b, r.host)))} dB` : ''}</span><span class="c">Open</span></a>`).join('')}</div>
+        ${SECURE ? '' : `<p class="fine">Local mode only (plain-http receivers):</p>
+        <div class="rxs">${inTarget.map((k) => rxBtn(k, 'KiwiSDR near the target')).join('')}${mine.map((k) => rxBtn(k, 'KiwiSDR closest to you')).join('')}</div>`}
         <div class="alt">
-          <a class="btn ghost" href="${esc(twenteUrl(b))}" target="_blank" rel="noopener" data-twente>Twente WebSDR ↗</a>
+          ${SECURE ? '' : `<a class="btn ghost" href="${esc(twenteUrl(b))}" target="_blank" rel="noopener" data-twente>Twente WebSDR ↗</a>`}
           <button class="btn ghost" data-stream>Station's internet stream</button>
         </div>
       </details>`;
@@ -1146,12 +1150,12 @@
     } catch (e) { /* unsupported action */ }
   }
 
-  function openReceiver(k, b, override, opened = false) {
+  function openReceiver(k, b, override) {
     const url = override || kiwiUrl(k, b);
     if (!/^https?:\/\//i.test(url)) return;
+    if (SECURE && !/^https:\/\//i.test(url)) return; // the secure site never sends anyone to an insecure page
     stopPlayback();
     if (b) addLog({ type: 'sw', id: b.id, khz: b.khz, name: b.station, iso: b.iso, lng: b.lng, target: b.target, rx: k.name });
-    if (SECURE) { if (!opened) window.open(url, '_blank', 'noopener'); return; }
     $('#sdr-frame').src = url; $('#sdr-pop').href = url;
     $('#sdr-title').textContent = `${k.name || 'WebSDR'}${b ? ' · ' + fmtKhz(b.khz) + ' · ' + b.station : ''} — click inside the receiver to start audio`;
     $('#sdr-drawer').hidden = false;
@@ -1178,8 +1182,10 @@
         return;
       }
       const rx = e.target.closest('[data-rx]');
-      if (rx) { if (!SECURE) e.preventDefault(); openReceiver(state.kiwi[+rx.dataset.rx], b, null, SECURE); return; }
-      if (e.target.closest('[data-twente]')) { if (!SECURE) e.preventDefault(); openReceiver({ name: 'University of Twente WebSDR' }, b, twenteUrl(b), SECURE); return; }
+      const full = e.target.closest('[data-full]');
+      if (full) { const r = SDR.Receivers.list.find((x) => x.host === full.dataset.full); if (r) { e.preventDefault(); openReceiver({ name: `${r.callsign || r.name} · ${r.loc || r.cc}` }, b, uberUrl(r, b)); } return; }
+      if (rx && !SECURE) { e.preventDefault(); openReceiver(state.kiwi[+rx.dataset.rx], b); return; }
+      if (e.target.closest('[data-twente]') && !SECURE) { e.preventDefault(); openReceiver({ name: 'University of Twente WebSDR' }, b, twenteUrl(b)); return; }
       if (e.target.closest('[data-close-detail]')) { state.sw.sel = null; $('#sw-detail').hidden = true; drawPaths(null); drawRx(); updateFav(); return; }
       if (e.target.closest('[data-stream]')) {
         const name = b.station.replace(/\b(R\.|Radio)\b/g, 'Radio');
@@ -1200,23 +1206,29 @@
     $('#sdr-close').onclick = () => { $('#sdr-drawer').hidden = true; $('#sdr-frame').src = 'about:blank'; };
   }
 
+  /** KiwiSDR receivers are plain-http, so they exist only in local mode (http:// or file://).
+      The secure site never loads, shows or links them. */
   function loadKiwi() {
-    const snap = window.KIWI_SNAPSHOT;
+    state.kiwi = [];
+    if (SECURE) return;
+    const s0 = document.createElement('script'); s0.src = 'data/kiwi.js';
+    s0.onload = () => { loadKiwiFrom(window.KIWI_SNAPSHOT); };
+    document.head.appendChild(s0);
+  }
+  function loadKiwiFrom(snap) {
+    if (!snap) return;
     const okUrl = (u) => /^https?:\/\/[^\s"'<>]+$/i.test(u || '');
     const fromRows = (rows) => rows.filter((r) => okUrl(r[1])).map(([name, url, lat, lon, loc, users, max, snr, antenna]) => ({ name, url, lat: +lat, lon: +lon, loc, users: +users || 0, max: +max || 4, snr: +snr || 0, antenna }));
     state.kiwi = fromRows(snap.rows);
+    if (state.mode === 'shortwave') { drawRx(); if (state.sw.sel) renderDetail(state.sw.sel); }
     const fromLive = (list) => list.filter((k) => k.offline === 'no' && k.status === 'active' && k.gps && okUrl(k.url)).map((k) => {
       const g = k.gps.match(/\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)/); if (!g) return null;
       return { name: (k.name || '').replace(/\s+/g, ' ').slice(0, 90), url: k.url.replace(/\/$/, ''), lat: +g[1], lon: +g[2], loc: k.loc || '', users: +k.users || 0, max: +k.users_max || 4, snr: +(k.snr || '0').split(',')[0] || 0, antenna: k.antenna || '' };
     }).filter(Boolean);
     const apply = (list) => { if (list.length > 100) { state.kiwi = list; state.kiwiLive = true; if (state.mode === 'shortwave') { drawRx(); if (state.sw.sel) renderDetail(state.sw.sel); } } };
-    if (!SECURE) {
-      const s = document.createElement('script'); s.src = 'http://rx.linkfanel.net/kiwisdr_com.js';
-      s.onload = () => { try { apply(fromLive(window.kiwisdr_com || [])); } catch (e) { /* keep snapshot */ } };
-      document.head.appendChild(s);
-    } else {
-      fetchJSON('api/kiwi', 8000).then((l) => apply(Array.isArray(l) && Array.isArray(l[0]) ? fromRows(l) : fromLive(l))).catch(() => {});
-    }
+    const s = document.createElement('script'); s.src = 'http://rx.linkfanel.net/kiwisdr_com.js';
+    s.onload = () => { try { apply(fromLive(window.kiwisdr_com || [])); } catch (e) { /* keep snapshot */ } };
+    document.head.appendChild(s);
   }
 
   // ================================================================ LOGBOOK

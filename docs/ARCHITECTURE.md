@@ -2,7 +2,9 @@
 
 ## 1. Overview
 
-Skywave (`https://skywave.givewgun.com`, `github.com/givewgun/skywave`) is a static, no-build web application combining an internet radio atlas (backed by the community Radio Browser directory) with a live shortwave monitor (EiBi broadcast schedule, live greyline propagation map, in-page audio via public UberSDR receivers over WSS/Opus, and links/iframes to KiwiSDR and University of Twente WebSDR receivers). All browser code runs as classic `<script>` tags loaded from `index.html`, reading build-time snapshots from `data/*.js` and fetching live directories, audio streams, and lazy-loaded codecs directly from external services—with a single Cloudflare Pages Function (`functions/api/kiwi.js`) relaying the plain-HTTP KiwiSDR directory for HTTPS visitors.
+Skywave (`https://skywave.givewgun.com`, `github.com/givewgun/skywave`) is a static, no-build web application combining an internet radio atlas (backed by the community Radio Browser directory) with a live shortwave monitor (EiBi broadcast schedule, live greyline propagation map, in-page audio via public UberSDR receivers over WSS/Opus, and each UberSDR receiver's own full-controls page, embedded over HTTPS). All browser code runs as classic `<script>` tags loaded from `index.html`, reading build-time snapshots from `data/*.js` and fetching live directories, audio streams, and lazy-loaded codecs directly from external services. There is no server-side code.
+
+**Security rule:** the HTTPS site never loads, links to or embeds a plain-`http://` page. KiwiSDR and the Twente WebSDR are http-only (and some `*.proxy.kiwisdr.com` hosts fail TLS, which phones in HTTPS-First mode show as a certificate warning), so they exist only in local mode (`http://localhost` or `file://`), gated by `SECURE` in `app.js`.
 
 ```mermaid
 flowchart LR
@@ -12,17 +14,12 @@ flowchart LR
     Data --> App
   end
 
-  subgraph Edge["Cloudflare Pages"]
-    KiwiFn["/api/kiwi<br/>(functions/api/kiwi.js)"]
-  end
-
   subgraph External["External Services"]
     RB["Radio Browser mirrors<br/>(all/de1/de2/fi1/at1/nl1.api.radio-browser.info)"]
     Streams["Internet station streams<br/>(HTTP/HTTPS audio & .m3u8)"]
     UberDir["instances.ubersdr.org<br/>(/api/instances)"]
     UberRx["UberSDR receivers<br/>(HTTPS POST /connection, WSS /ws)"]
-    Linkfanel["rx.linkfanel.net<br/>(http://…/kiwisdr_com.js)"]
-    KiwiWeb["KiwiSDR & Twente WebSDR<br/>(new tab on HTTPS, iframe on HTTP)"]
+    Local["KiwiSDR list & Twente WebSDR<br/>(plain http: local mode only)"]
     CDN["cdn.jsdelivr.net<br/>(hls.js, opus-decoder, Twemoji flags)"]
     Fonts["fonts.googleapis.com<br/>(Fraunces, Inter, IBM Plex Mono)"]
   end
@@ -31,10 +28,8 @@ flowchart LR
   App -->|"audio / HLS"| Streams
   App -->|"HTTPS JSON"| UberDir
   App -->|"POST /connection -> WSS /ws (Opus)"| UberRx
-  App -->|"HTTPS GET (when SECURE)"| KiwiFn
-  KiwiFn -->|"HTTP GET (10m edge cache)"| Linkfanel
-  App -.->|"script tag (HTTP/file:// only)"| Linkfanel
-  App -->|"external link / iframe"| KiwiWeb
+  App -->|"full-controls page in the receiver drawer (HTTPS iframe)"| UberRx
+  App -.->|"local mode only"| Local
   App -->|"on-demand scripts + flag font"| CDN
   Browser -->|"CSS stylesheets"| Fonts
 ```
@@ -57,7 +52,6 @@ flowchart LR
 | `data/eibi.js` | Generated snapshot (`window.EIBI`): seasonal EiBi schedule rows, language/country/ITU/target lookup tables, and season end date. |
 | `data/kiwi.js` | Generated snapshot (`window.KIWI_SNAPSHOT`): active public KiwiSDR receivers as compact row arrays. |
 | `data/uber.js` | Generated snapshot (`window.UBER_SNAPSHOT`): TLS-enabled UberSDR instances fallback list. |
-| `functions/api/kiwi.js` | Cloudflare Pages Function (`GET /api/kiwi`) relaying `http://rx.linkfanel.net/kiwisdr_com.js` as edge-cached JSON. |
 | `tools/build-data.mjs` | Node 18+ data pipeline script fetching EiBi, KiwiSDR, UberSDR, Radio Browser counts, and compiling Natural Earth shapes into `data/*.js`. |
 | `tools/codes.json` | Static ITU-to-ISO/centroid (`itu`) and EiBi target-area coordinate/label (`target`) lookup tables used by `build-data.mjs`. |
 | `tools/package.json` | Tooling manifest (`topojson-client`, `world-atlas`, `world-countries`); paired with `tools/package-lock.json`. |
@@ -231,7 +225,7 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 | EiBi shortwave schedule | `data/eibi.js` | Snapshot only |
 | Radio Browser country counts | `data/world.js` (`rbCounts`) | Live via `RB.get('countries?hidebroken=true')`, cached 12 h in `localStorage` |
 | Internet station lists & search | None | Live only via `RB.get(...)` |
-| KiwiSDR receiver directory | `data/kiwi.js` | Live on boot via `/api/kiwi` (HTTPS) or `http://rx.linkfanel.net/kiwisdr_com.js` (HTTP/`file://`) |
+| KiwiSDR receiver directory (local mode only) | `data/kiwi.js`, loaded on demand | `http://rx.linkfanel.net/kiwisdr_com.js` script, local mode only |
 | UberSDR receiver directory | `data/uber.js` | Live on boot via `https://instances.ubersdr.org/api/instances` |
 
 ---
@@ -241,16 +235,15 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 - **Cloudflare Pages:** Connected to `github.com/givewgun/skywave` (`main`). Push to `main` runs `bash build.sh`, which wipes/creates `dist/` and copies `index.html`, `css/`, `js/`, `data/`, and `_headers`. Cloudflare Pages automatically detects and deploys `functions/` from the repo root.
 - **Custom domains:** `https://skywave.givewgun.com` (main) and `https://radio.givewgun.com`, both CNAMEs to `skywave-radio.pages.dev` in the givewgun.com zone.
 - **Headers (`_headers`):** Sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: geolocation=(self), microphone=(), camera=()` on `/*`, plus `Cache-Control: public, max-age=3600` on `/data/*` and `max-age=600` on `/js/*` and `/css/*`.
-- **`functions/api/kiwi.js` (`GET /api/kiwi`):** The public KiwiSDR directory (`http://rx.linkfanel.net/kiwisdr_com.js`) is only served over plain HTTP, which browsers block as mixed content on HTTPS pages. This Pages Function fetches it server-side (`cf: { cacheTtl: 600 }`), parses the JS array, filters active/online receivers with valid GPS and `http(s)` URLs, returns compact 9-column JSON arrays, and caches the response in `caches.default` for 10 minutes (`TTL = 600`). Returns `502` on upstream failure (client silently keeps `KIWI_SNAPSHOT`).
 
 ### Mixed-content behavior (HTTPS vs `http://` / `file://`)
 
 | Capability | `https://skywave.givewgun.com` (`SECURE = true`) | Local `http://` or `file://` (`SECURE = false`) |
 | --- | --- | --- |
 | UberSDR in-page live shortwave | Works (HTTPS `/connection` + WSS `/ws`; `fromApi` requires `tls` & `https://`). | Works. |
-| KiwiSDR live directory refresh | Fetches `/api/kiwi` Pages Function. | Injects `<script src="http://rx.linkfanel.net/kiwisdr_com.js">`. |
-| KiwiSDR & Twente WebSDR UI | Opens in a new browser tab (`window.open` / `target="_blank"`). | Embeds in-page inside `#sdr-drawer` `<iframe>`. |
-| Plain-`http:` internet radio streams | The browser first retries the stream over https (mixed-content auto-upgrade); if the host has no https, `playStation` shows an "Open the stream in a tab" link. `driftNow` asks Radio Browser for `is_https=true` stations. | Plays directly in `<audio>`. |
+| KiwiSDR receivers (map dots, "More ways to listen") | Not loaded, shown or linked (http-only). | Loaded from `data/kiwi.js` + live list; open in the in-page drawer. |
+| Receiver full-controls page | UberSDR page (HTTPS) embedded in `#sdr-drawer`. | Same, plus KiwiSDR and Twente WebSDR. |
+| Plain-`http:` internet radio streams | The browser retries over https (mixed-content auto-upgrade); if that fails the station is reported as unplayable — no link to the insecure stream. `driftNow` asks Radio Browser for `is_https=true`. | Plays directly in `<audio>`. |
 
 ---
 
@@ -270,8 +263,7 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 - **Rule-of-thumb propagation model:** `Sky.pathScore()` and `Sky.bandAdvice()` use distance, frequency, and path darkness heuristics—not a true MUF/VOACAP model (no solar flux, geomagnetic Kp, antenna gain, or transmitter power).
 - **UberSDR geographic gaps:** Coverage is concentrated in Europe and North America, with major blind spots (e.g., no receivers in Africa and sparse coverage in parts of Asia/South America), so signals beamed there fall back to distant receivers or external KiwiSDR links.
 - **Schedule freshness & simplified date rules:** EiBi season rollovers (late March and late October) rely on the weekly Monday GitHub Action or a manual `build-data.mjs` run (`#sw-sub` warns after `E.ends`). Monthly nth-weekday entries like `1.Sa` are simplified to every matching weekday (`build-data.mjs:103`).
-- **HTTPS mixed-content limits:** Plain-HTTP KiwiSDR/WebSDR receivers still open in a separate tab on `https://skywave.givewgun.com`, plain-HTTP internet streams cannot play inline, and non-CORS streams disable the oscilloscope and Vintage filter.
+- **HTTPS-only receivers on the public site:** KiwiSDR/Twente (plain http) are local-mode only; plain-http internet streams that cannot be upgraded are skipped; non-CORS streams disable the oscilloscope and Vintage filter.
 - **No automated tests:** There is no test suite or CI check covering `sky.js` math, `sdr.js` v4 header parsing/state transitions, or `build-data.mjs` EiBi parsing.
 - **Next steps:**
   1. Add lightweight `node --test` unit tests for `js/sky.js`, `js/sdr.js` (`uvarint`/`makeHeaderReader`/`Receivers.rank`), and `tools/build-data.mjs` (`parseReadme`/`parseDays`/`parseSchedule`).
-  2. KiwiSDR in-page audio for the few receivers that serve HTTPS.
