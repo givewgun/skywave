@@ -54,7 +54,7 @@ A GitHub Action (`.github/workflows/refresh-data.yml`) rebuilds `data/` every Mo
 
 ## Hosting
 
-Cloudflare Pages, connected to this repository: every push to  runs  (copies the site into ) and deploys.  relays the live KiwiSDR list (published on a plain-http host) as cached JSON so the HTTPS site stays current.
+Cloudflare Pages, connected to this repository: every push to `main` runs `build.sh` (copies the site into `dist/`) and deploys. `functions/api/kiwi.js` relays the live KiwiSDR list (published on a plain-http host) as cached JSON so the HTTPS site stays current.
 
 ## Layout
 
