@@ -263,7 +263,7 @@
       if (!b) { toast('Pick a station first, then choose a receiver.'); return; }
       const ok = SDR.Receivers.rank(b.khz).find((x) => x.host === r.host);
       if (!ok) { toast(`${esc(r.callsign || r.name)} can't take this frequency right now.`); return; }
-      state.sw.rx = { ...ok, km: Sky.distance(targetPoint(b.target) || (b.lat != null ? [b.lat, b.lon] : [state.home.lat, state.home.lon]), [ok.lat, ok.lon]) }; state.sw.rxFor = b.id; Ether.init(); playLive(b, state.sw.rx); return;
+      state.sw.rx = { ...ok, km: Sky.distance(targetPoint(b.target) || (b.lat != null ? [b.lat, b.lon] : [state.home.lat, state.home.lon]), [ok.lat, ok.lon]) }; state.sw.rxFor = b.id; state.sw.rxPinned = true; Ether.init(); playLive(b, state.sw.rx); return;
     }
     if (el.classList.contains('rx')) { const k = state.kiwi[+el.dataset.i]; openReceiver(k, state.sw.sel); return; }
     if (el.classList.contains('tx')) { setMode('shortwave'); state.sw.site = el.dataset.key; renderShortwave(); return; }
@@ -444,6 +444,7 @@
     },
     nudge(dir) {
       if (!this.items.length) return;
+      stopScan(true);
       const pending = this.targetKey && this.items.find((i) => i.key === this.targetKey);
       const n = pending ? { it: pending, d: 0 } : this.nearest(); let idx = this.items.indexOf(n.it);
       if (n.d < 3 || Math.sign(n.it.x - this.offset) !== dir) idx += dir;
@@ -453,6 +454,7 @@
     wire() {
       const cv = this.cv; let lastX = 0, lastT = 0;
       cv.addEventListener('pointerdown', (e) => {
+        stopScan(true);
         cancelAnimationFrame(this.anim); clearTimeout(this.settleT); this.targetKey = null; this.dragging = true; lastX = e.clientX; lastT = performance.now(); this.vel = 0;
         cv.setPointerCapture(e.pointerId); Ether.init();
       });
@@ -477,7 +479,7 @@
       };
       cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
       cv.addEventListener('wheel', (e) => {
-        e.preventDefault(); Ether.init(); cancelAnimationFrame(this.anim);
+        e.preventDefault(); stopScan(true); Ether.init(); cancelAnimationFrame(this.anim);
         this.offset = clamp(this.offset + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.6, 0, this.width());
         this.draw(); this.scan();
         clearTimeout(this.settleT); this.settleT = setTimeout(() => this.settle(), 260);
@@ -706,6 +708,8 @@
   }
   function stopPlayback() {
     const wasLive = liveFor != null;
+    liveReq++; // cancels a receiver comparison in progress
+    stopScan();
     Player.stop(); SDR.Live.stop(); liveFor = null; Ether.settle(0.3); clearTimeout(logTimer);
     if (wasLive) $('#np-meta').textContent = 'Stopped — press ▶ to listen again.';
     if (wasLive && state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel);
@@ -952,7 +956,7 @@
     // Re-pick the receiver for each new station, unless one is already streaming it.
     if (state.sw.rxFor !== b.id || !state.sw.rx) {
       const keep = SDR.Live.active && state.sw.rx && state.sw.rx.host === SDR.Live.host;
-      if (!keep) state.sw.rx = live[0] || null;
+      if (!keep) { state.sw.rx = live[0] || null; state.sw.rxPinned = false; }
       state.sw.rxFor = b.id;
     }
     const rx = state.sw.rx, near = rx && live.find((r) => r.host === rx.host);
@@ -965,7 +969,8 @@
     const via = rx
       ? `through <b>${esc(rx.callsign || rx.name)}</b> · ${esc(rx.loc || rx.cc)}<small>a real receiver${near ? ` ${Math.round(near.km).toLocaleString()} km from where this is beamed` : ''} · ${rx.free} free slot${rx.free === 1 ? '' : 's'}</small>`
       : 'No live receiver is free on this frequency right now.<small>Try “More ways to listen”.</small>';
-    const pick = live.length > 1 ? `<select class="rx-pick" data-rx-pick aria-label="Choose receiver">${live.map((r) => `<option value="${esc(r.host)}"${rx && r.host === rx.host ? ' selected' : ''}>${esc(r.callsign || r.name)} — ${esc(r.loc || r.cc)} · ${Math.round(r.km).toLocaleString()} km</option>`).join('')}</select>` : '';
+    const snrTag = (r) => { const s = probedSnr(b, r.host); return s == null ? '' : s < 3 ? ' · weak' : ` · ${Math.round(s)} dB`; };
+    const pick = live.length > 1 ? `<select class="rx-pick" data-rx-pick aria-label="Choose receiver">${live.map((r) => `<option value="${esc(r.host)}"${rx && r.host === rx.host ? ' selected' : ''}>${esc(r.callsign || r.name)} — ${esc(r.loc || r.cc)} · ${Math.round(r.km).toLocaleString()} km${snrTag(r)}</option>`).join('')}</select>` : '';
     el.innerHTML = `<div class="hd"><h3>${esc(flagOf(b.iso))} ${esc(b.station)}</h3><span class="f">${fmtKhz(b.khz)}</span><button class="x" data-close-detail aria-label="Close">✕</button></div>
       <div class="listen">
         <button class="listen-btn${isLive ? ' on' : ''}" data-live${rx || isLive ? '' : ' disabled'}>${isLive ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Listening · stop' : '▶&nbsp; Listen live'}</button>
@@ -1001,10 +1006,41 @@
     const snr = SDR.Live.snr;
     $('#np-meta').textContent = `LIVE · ${rx.callsign || rx.name}, ${rx.loc || rx.cc}${snr != null && isFinite(snr) ? (snr < 3 ? ' · weak signal' : ` · signal ${Math.round(snr)} dB above noise`) : ''}`;
   }
+  /** Measure the signal on the top few receivers and return the clearest (cached 10 min per frequency). */
+  let liveReq = 0;
+  async function clearestReceiver(b, req) {
+    const cached = state.sw.probe && state.sw.probe.khz === b.khz && Date.now() - state.sw.probe.at < 600000 ? state.sw.probe : null;
+    const cands = liveChoices(b).slice(0, 3);
+    if (cands.length < 2) return cands[0] || null;
+    let results = cached && cached.results;
+    if (!results) {
+      $('#np-meta').textContent = `Comparing ${cands.length} receivers for the clearest signal…`;
+      Ether.tune(0.35, null);
+      results = await Promise.all(cands.map((r) => SDR.probe(r, b.khz, liveMode(b))));
+      if (req !== liveReq) return null;
+      state.sw.probe = { khz: b.khz, at: Date.now(), results };
+    }
+    const snr = (h) => { const x = results.find((r) => r.host === h); return x && x.snr != null ? x.snr : -99; };
+    return cands.slice().sort((a, c) => snr(c.host) - snr(a.host))[0];
+  }
+  const probedSnr = (b, host) => {
+    const p = state.sw.probe; if (!p || p.khz !== b.khz) return null;
+    const x = p.results.find((r) => r.host === host); return x && x.snr != null ? x.snr : null;
+  };
+
   async function playLive(b, rx = state.sw.rx) {
+    const req = ++liveReq;
+    if (!state.sw.rxPinned && liveChoices(b).length > 1) {
+      Player.stop(); SDR.Live.stop(); clearTimeout(logTimer); liveFor = b.id;
+      document.body.classList.add('tuning'); document.body.classList.remove('playing');
+      $('#np-freq').textContent = fmtKhz(b.khz); $('#np-name').textContent = b.station;
+      const best = await clearestReceiver(b, req);
+      if (req !== liveReq) return;
+      if (best) rx = best;
+    }
     if (!rx) { if (liveFor != null) stopPlayback(); toast('No live receiver is free on this frequency — open “More ways to listen”.'); return; }
     Player.stop(); Ether.settle(0.2); clearTimeout(logTimer);
-    state.sw.rx = rx; liveFor = b.id;
+    state.sw.rx = rx; state.sw.rxFor = b.id; liveFor = b.id;
     document.body.classList.add('tuning'); document.body.classList.remove('playing');
     $('#np-freq').textContent = fmtKhz(b.khz); $('#np-name').textContent = b.station;
     $('#np-meta').textContent = `Connecting to ${rx.callsign || rx.name} · ${rx.loc || rx.cc}…`;
@@ -1030,7 +1066,73 @@
       if (state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel);
     }
   });
-  SDR.Live.on('quality', () => { const t = performance.now(); if (t - liveMetaT > 1000) { liveMetaT = t; liveMeta(); } });
+  SDR.Live.on('quality', () => { const t = performance.now(); if (t - liveMetaT > 1000 && !scan.on) { liveMetaT = t; liveMeta(); } });
+
+  // ---------------------------------------------------------------- shortwave scan
+  // One live receiver near you, like a radio on your desk: step through what is on the air,
+  // listen ~3 s to each frequency, skip the ones that don't reach, stay on the ones that do.
+  const SCAN_PROBE_MS = 2800, SCAN_DWELL_MS = 15000, SCAN_MIN_SNR = 6;
+  const scan = { on: false, req: 0, samples: [] };
+  SDR.Live.on('quality', (s) => { if (scan.on) scan.samples.push(s); });
+  SDR.Live.on('state', (s) => { if ((s === 'ended' || s === 'error') && scan.on) stopScan(); });
+  const scanWait = (ms, req) => new Promise((res) => {
+    const t0 = performance.now();
+    const tick = () => (req !== scan.req || performance.now() - t0 >= ms ? res() : setTimeout(tick, 200));
+    tick();
+  });
+  const median = (xs) => { const s = xs.slice().sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : -99; };
+  function scanList() {
+    const seen = new Set();
+    return swFiltered()
+      .filter((b) => !b.utility && b.khz >= (state.sw.band === 'MW' ? 520 : 2300))
+      .filter((b) => !seen.has(b.khz) && seen.add(b.khz))
+      .sort((a, b) => a.khz - b.khz);
+  }
+  function updateScanBtn() {
+    const btn = $('#sw-scan'); if (!btn) return;
+    btn.classList.toggle('on', scan.on);
+    btn.innerHTML = scan.on ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Stop scan' : '◎&nbsp; Scan';
+    btn.setAttribute('aria-pressed', scan.on);
+  }
+  function stopScan(hold = false) {
+    if (!scan.on) return;
+    scan.req++; scan.on = false; updateScanBtn();
+    if (hold && SDR.Live.active) { liveMeta(); toast('Scan stopped — staying on this station.'); }
+  }
+  async function startScan() {
+    const list = scanList();
+    if (!list.length) { toast('Nothing on the air to scan with these filters.'); return; }
+    const req = ++scan.req; scan.on = true; updateScanBtn(); Ether.init();
+    let i = state.sw.sel ? Math.max(0, list.findIndex((b) => b.khz > state.sw.sel.khz)) : 0;
+    if (!SDR.Live.active) {
+      const rx = SDR.Receivers.rank(list[i].khz, [state.home.lat, state.home.lon])[0];
+      if (!rx) { stopScan(); toast('No live receiver is free right now.'); return; }
+      state.sw.rxPinned = true; state.sw.rxFor = list[i].id; state.sw.sel = list[i];
+      await playLive(list[i], rx);
+      if (req !== scan.req) return;
+      if (!SDR.Live.active) { stopScan(); return; }
+    }
+    const rx = state.sw.rx;
+    toast(`Scanning ${list.length} stations through ${esc(rx ? rx.callsign || rx.name : 'the receiver')} — what really reaches ${esc(rx ? rx.loc || rx.cc : 'there')}.`, 4200);
+    for (let n = 0; req === scan.req; n++) {
+      const b = list[i % list.length]; i++;
+      scan.samples = [];
+      if (SDR.Live.khz !== b.khz || n > 0) { selectBroadcast(b, { fromDial: true }); Dial.goto('k' + b.khz); }
+      $('#np-meta').textContent = `Scanning · listening on ${fmtKhz(b.khz)}…`;
+      await scanWait(SCAN_PROBE_MS, req);
+      if (req !== scan.req) return;
+      const snr = median(scan.samples.slice(Math.floor(scan.samples.length / 3)));
+      if (snr < SCAN_MIN_SNR) continue;
+      $('#np-meta').textContent = `Scanning · holding ${fmtKhz(b.khz)} — ${Math.round(snr)} dB above noise`;
+      for (let t = 0, weak = 0; t < SCAN_DWELL_MS && req === scan.req; t += 1000) {
+        await scanWait(1000, req);
+        const recent = scan.samples.slice(-10);
+        weak = recent.length && median(recent) < 3 ? weak + 1 : 0;
+        if (weak >= 4) break; // faded out: move on
+      }
+    }
+  }
+  function toggleScan() { if (scan.on) stopScan(true); else startScan(); }
 
   function setMedia(title, artist) {
     if (!('mediaSession' in navigator)) return;
@@ -1058,6 +1160,7 @@
   function wireShortwave() {
     $('#ribbon').addEventListener('click', (e) => { const b = e.target.closest('.band'); if (!b) return; state.sw.band = state.sw.band === b.dataset.band ? '' : b.dataset.band; renderShortwave(); });
     $('#sw-lang').onchange = (e) => { state.sw.lang = e.target.value; renderShortwave(); };
+    $('#sw-scan').onclick = () => toggleScan();
     $('#sw-utility').onchange = (e) => { state.sw.utility = e.target.checked; renderShortwave(); };
     let t; $('#sw-search').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { state.sw.q = e.target.value.trim(); renderShortwave(); }, 150); });
     $('#sw-list').addEventListener('click', (e) => {
@@ -1065,7 +1168,7 @@
       if (b.classList.contains('more')) return moreShortwave();
       if (b.dataset.sort) { state.sw.sort = b.dataset.sort; renderShortwave(); return; }
       if ('clearSite' in b.dataset) { state.sw.site = ''; renderShortwave(); return; }
-      const r = swList.find((x) => x.id === b.dataset.sw); if (r) selectBroadcast(r, { focus: false });
+      const r = swList.find((x) => x.id === b.dataset.sw); if (r) { stopScan(); selectBroadcast(r, { focus: false }); }
     });
     $('#sw-detail').addEventListener('click', async (e) => {
       const b = state.sw.sel; if (!b) return;
@@ -1091,7 +1194,7 @@
     $('#sw-detail').addEventListener('change', (e) => {
       const sel = e.target.closest('[data-rx-pick]'); const b = state.sw.sel; if (!sel || !b) return;
       const rx = liveChoices(b).find((r) => r.host === sel.value); if (!rx) return;
-      state.sw.rx = rx; state.sw.rxFor = b.id;
+      state.sw.rx = rx; state.sw.rxFor = b.id; state.sw.rxPinned = true;
       if (SDR.Live.active) playLive(b, rx); else renderDetail(b);
     });
     $('#sdr-close').onclick = () => { $('#sdr-drawer').hidden = true; $('#sdr-frame').src = 'about:blank'; };
@@ -1241,6 +1344,7 @@
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); Ether.init(); Dial.nudge(e.key === 'ArrowLeft' ? -1 : 1); }
       else if (e.key === 'd' || e.key === 'D') driftNow();
       else if (e.key === 'f' || e.key === 'F') toggleFav();
+      else if ((e.key === 's' || e.key === 'S') && state.mode === 'shortwave') toggleScan();
       else if (e.key === '1') setMode('broadcast');
       else if (e.key === '2') setMode('shortwave');
       else if (e.key === '3') setMode('logbook');
@@ -1290,6 +1394,62 @@
     window.addEventListener('hashchange', () => { if (!hashLock) readHash(); });
     if (state.home.guess) setTimeout(() => toast('Tip: tap the sky line at the top to set your listening post — it sharpens the shortwave hints.', 5200), 2500);
   }
+  // ================================================================ PUBLIC API (used by js/timer.js)
+  const changeFns = [];
+  const notifyChange = () => changeFns.forEach((f) => { try { f(); } catch (e) { /* listener's problem */ } });
+  new MutationObserver(notifyChange).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(notifyChange).observe($('#np-name'), { childList: true, characterData: true, subtree: true });
+  const swItem = (b) => ({ type: 'sw', id: b.id, khz: b.khz, name: b.station, iso: b.iso, lng: b.lng, target: b.target });
+  const api = {
+    isPlaying: () => document.body.classList.contains('playing') || document.body.classList.contains('tuning'),
+    current() {
+      if (liveFor != null && state.sw.sel) return { kind: 'sw', title: `${fmtKhz(state.sw.sel.khz)} · ${state.sw.sel.station}`, item: swItem(state.sw.sel) };
+      if (state.current && state.current.type === 'bc' && api.isPlaying()) return { kind: 'bc', title: state.current.name, item: state.current };
+      return null;
+    },
+    /** Favourites first, then recently heard stations from the logbook (deduplicated). */
+    favourites() {
+      const seen = new Set(), out = [];
+      const add = (x, recent) => {
+        const k = favKey(x); if (seen.has(k)) return; seen.add(k);
+        const title = x.type === 'sw' ? `${fmtKhz(x.khz)} · ${x.name}` : x.name;
+        out.push({ kind: x.type === 'sw' ? 'sw' : 'bc', title: recent ? `Recently: ${title}` : title, item: x });
+      };
+      state.favs.forEach((x) => add(x, false));
+      state.log.slice(0, 30).forEach((x) => { if (out.length < state.favs.length + 6) add(x, true); });
+      return out;
+    },
+    async play(item) {
+      if (!item) return;
+      Ether.init();
+      if (item.type !== 'sw') { if (state.mode !== 'broadcast') setMode('broadcast'); return playStation(item); }
+      setMode('shortwave');
+      const r = state.onAirAll.find((b) => b.khz === item.khz && b.station === item.name) || state.onAirAll.find((b) => b.khz === item.khz && !b.utility);
+      if (!r) { toast(`${esc(item.name)} isn't on ${fmtKhz(item.khz)} right now.`); return; }
+      selectBroadcast(r, { focus: true }); return playLive(r);
+    },
+    fadeOutAndStop(seconds = 30) {
+      const vol = +$('#vol').value;
+      return new Promise((resolve) => {
+        const t0 = performance.now();
+        const step = () => {
+          const k = Math.min(1, (performance.now() - t0) / (seconds * 1000));
+          Player.setVolume(vol * (1 - k)); SDR.Live.setVolume(vol * (1 - k));
+          if (k < 1 && api.isPlaying()) setTimeout(step, 250);
+          else { stopPlayback(); Player.setVolume(vol); SDR.Live.setVolume(vol); resolve(); }
+        };
+        step();
+      });
+    },
+    toast: (html, ms) => toast(html, ms),
+    onChange: (fn) => { if (typeof fn === 'function') changeFns.push(fn); },
+  };
+
   boot();
-  window.Skywave = { state, Dial, RB }; // handy from the console
+  window.Skywave = { state, Dial, RB, api }; // api: see above; the rest is handy from the console
+
+  // Installable app: offline shell via the service worker. HTTPS only, so local development never serves stale files.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+  }
 })();

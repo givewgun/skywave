@@ -356,6 +356,14 @@ dialog .row.end { justify-content: flex-end; margin-bottom: 0; }
 .ux.pick { fill: var(--cyan); stroke: #fff; filter: url(#glow); }
 .ux.busy { stroke: var(--dim); }
 
+.sw-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.scan-btn {
+  border: 1px solid var(--amber); background: none; color: var(--amber-2); border-radius: 999px; padding: 6px 14px;
+  font: 500 12.5px var(--sans); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+}
+.scan-btn:hover { background: rgba(255, 181, 71, 0.1); }
+.scan-btn.on { background: var(--amber); color: var(--ink); box-shadow: 0 0 20px var(--amber-glow); }
+
 /* ---------- tablets ---------- */
 @media (max-width: 1100px) {
   :root { --panel-w: 360px; }

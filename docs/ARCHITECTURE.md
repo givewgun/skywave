@@ -50,6 +50,8 @@ flowchart LR
 | `js/sky.js` | Stateless solar position, day/night geometry, great-circle math, shortwave band table, and heuristic propagation scoring (`window.Sky`). |
 | `js/audio.js` | Synthesized tuning static (`Ether`) and internet stream player (`Player`) with CORS-first Web Audio routing and lazy `hls.js` (`window.SkyAudio`). |
 | `js/sdr.js` | In-page UberSDR client: v4 Opus header parser, WebCodecs/WASM decoders, live WebSocket session (`Live`), and receiver directory/ranker (`Receivers`) (`window.SkySDR`). |
+| `js/timer.js` | Sleep timer and wake-up alarm, built only on `window.Skywave.api`. |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Installable app: service worker, install metadata, icons (rendered from SVG by `tools/make-icons.mjs`). |
 | `js/app.js` | Application state, Radio Browser mirror discovery (`RB`), interactive SVG map, tuning dial (`Dial`), Broadcast/Shortwave/Logbook views, oscilloscope, hash routing, and boot (`window.Skywave`). |
 | `data/world.js` | Generated snapshot (`window.WORLD`): Natural Earth 110m country SVG paths (excluding Antarctica), country metadata, and cached Radio Browser counts. |
 | `data/eibi.js` | Generated snapshot (`window.EIBI`): seasonal EiBi schedule rows, language/country/ITU/target lookup tables, and season end date. |
@@ -145,6 +147,14 @@ Scripts execute in the order declared in `index.html`: `data/*.js` → `js/sky.j
 6. **Opus decoding (`makeDecoder`):** On the first audio packet (or if `rate`/`ch` changes), probes `AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: rate, numberOfChannels: ch })` for WebCodecs (`f32-planar` copy-out, synthetic 20 ms `timestamp` increments); falls back to lazy-loaded `opus-decoder@0.7.7` WASM (`dec.decodeFrame(u8)`).
 7. **Jitter-buffered playback (`onPcm`):** Downmixes stereo to mono `AudioBuffer(1, n, sr)`. If `this.nextTime < now + 0.05` (underrun) or `this.nextTime > now + 1.5` (excess lag), resets `this.nextTime = now + 0.3` (300 ms cushion). Schedules `AudioBufferSourceNode` into `this.gain` at `this.nextTime` and advances `this.nextTime += buf.duration`. First buffer flips `Live.state` to `'playing'`, updates dock/MediaSession, and arms `armLiveLog(b, rx)` (30 s).
 
+### (b2) Choosing the receiver by measured signal (`app.js:clearestReceiver` → `sdr.js:probe`)
+
+Unless the listener picked a receiver themselves (`state.sw.rxPinned`), `playLive` takes the top 3 of `liveChoices(b)` and calls `SDR.probe()` on each in parallel: `POST /connection`, open `/ws` at the broadcast frequency, read the v4 header quality fields for ~2.6 s without decoding audio, close. The median SNR (ignoring the first third of readings while the receiver's AGC settles) decides; results are cached per frequency for 10 minutes and shown in the receiver picker. Then the normal `Live.connect` starts.
+
+### (b3) Scan (`app.js:startScan`)
+
+One live session on a receiver near the listener (`Receivers.rank(khz, home)`) — a radio on your desk, not a different receiver per station. `scanList()` takes the on-air broadcasts in the current filters (shortwave ≥ 2.3 MHz unless MW is selected), one per frequency, ascending. For each: `selectBroadcast(b, {fromDial:true})` retunes the open session, quality readings are collected for `SCAN_PROBE_MS` (2.8 s); median below `SCAN_MIN_SNR` (6 dB) skips; otherwise it holds for `SCAN_DWELL_MS` (15 s), leaving early after 4 s of median SNR < 3 dB. Any dial drag/wheel/nudge, list click or Stop calls `stopScan()`; the loop is cancelled by a request counter (`scan.req`).
+
 ### (c) Dial retuning while live (`app.js:Dial.scan` / `selectBroadcast` → `sdr.js:Live.tune`)
 1. While `Dial.kind === 'sw'` and `SDR.Live.active`, dragging, wheeling, or coasting `#dial` runs `Dial.scan()` instead of playing synthesized `Ether` static.
 2. `Dial.khzAt()` maps `Dial.offset` into the enclosing band segment's frequency (`Math.round(s.lo + (x - s.x0) / s.scale)`), updates `#np-freq`, and calls `SDR.Live.tune(k, SDR.Live.mode)`.
@@ -157,6 +167,14 @@ Scripts execute in the order declared in `index.html`: `data/*.js` → `js/sky.j
 3. **Broadcast/Logbook world drift ("follow the night"):** Collects countries present in `state.counts` and `COUNTRIES`, identifies dark countries (`Sky.elevation(lat, lon, sun) < -6°`), chooses the dark pool 75% of the time (when non-empty), and samples a country weighted by `Math.sqrt(stationcount)`. Queries Radio Browser `stations/search?hidebroken=true&countrycode=<cc>&order=random&limit=1` (adding `is_https=true` on HTTPS), retrying up to 5 times if empty. Opens the country, prepends the station if not in the top-400 list, moves the dial, and plays it.
 
 ---
+
+### (e) Sleep timer & alarm (`js/timer.js`)
+
+Self-contained; talks to the app only through `window.Skywave.api` (`app.js`, "PUBLIC API"): `isPlaying`, `current`, `favourites` (favourites, then recent logbook entries), `play(item)`, `fadeOutAndStop(seconds)`, `toast`, `onChange`. Sleep fades over 30 s then stops. The alarm (one-shot, persisted in `localStorage['skywave.alarm']`) is checked every 15 s and can hold a Screen Wake Lock; it only works while the page stays open.
+
+### (f) Installable app (`manifest.webmanifest`, `sw.js`)
+
+Registered by `app.js` on HTTPS only. Network-first navigations with an offline fallback to the cached page; stale-while-revalidate for same-origin `/js`, `/css`, `/data`, `/icons` keyed by the full `?v=<commit>` URL. Cross-origin requests (streams, directories, receivers), `/api/*` and Range requests are never intercepted. Details: `docs/PWA.md`.
 
 ## 5. The UberSDR wire protocol as implemented in `js/sdr.js`
 
@@ -256,5 +274,4 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 - **No automated tests:** There is no test suite or CI check covering `sky.js` math, `sdr.js` v4 header parsing/state transitions, or `build-data.mjs` EiBi parsing.
 - **Next steps:**
   1. Add lightweight `node --test` unit tests for `js/sky.js`, `js/sdr.js` (`uvarint`/`makeHeaderReader`/`Receivers.rank`), and `tools/build-data.mjs` (`parseReadme`/`parseDays`/`parseSchedule`).
-  2. Pick the receiver per transmission more cleverly (live SNR probe of the top 2–3 candidates) instead of distance alone.
-  3. KiwiSDR in-page audio for the few receivers that serve HTTPS.
+  2. KiwiSDR in-page audio for the few receivers that serve HTTPS.

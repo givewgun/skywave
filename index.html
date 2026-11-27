@@ -11,6 +11,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/skywave.css">
+<link rel="stylesheet" href="css/timer.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Skywave">
 </head>
 <body data-mode="broadcast">
 <div class="grain" aria-hidden="true"></div>
@@ -91,7 +98,10 @@
             <h2 class="sw-title">On the air now</h2>
             <p class="sw-sub" id="sw-sub">EiBi schedule</p>
           </div>
-          <label class="toggle"><input type="checkbox" id="sw-utility"> utilities</label>
+          <div class="sw-actions">
+            <button class="scan-btn" id="sw-scan" aria-pressed="false" title="Scan the bands through a live receiver near you (S)">◎&nbsp; Scan</button>
+            <label class="toggle"><input type="checkbox" id="sw-utility"> utilities</label>
+          </div>
         </div>
         <div id="ribbon" class="ribbon" aria-label="Band activity"></div>
         <div class="sw-filters">
@@ -185,6 +195,8 @@
       <dt>Space</dt><dd>play / stop</dd>
       <dt>← →</dt><dd>previous / next on the dial</dd>
       <dt>D</dt><dd>drift to a surprise station</dd>
+      <dt>S</dt><dd>scan the shortwave bands (Shortwave room)</dd>
+      <dt>T</dt><dd>sleep timer &amp; alarm</dd>
       <dt>F</dt><dd>favourite</dd>
       <dt>/</dt><dd>search</dd>
       <dt>1 2 3</dt><dd>Broadcast · Shortwave · Logbook</dd>
@@ -204,5 +216,6 @@
 <script src="js/audio.js"></script>
 <script src="js/sdr.js"></script>
 <script src="js/app.js"></script>
+<script src="js/timer.js"></script>
 </body>
 </html>

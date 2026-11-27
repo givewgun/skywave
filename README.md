@@ -14,13 +14,19 @@ Listen to radio from every country, and to **real shortwave** through public sof
 
 - draws the signal path from the transmitter to its target, with ionospheric hops, and a second path to you;
 - estimates whether it can reach you, from distance, frequency and how much of the path lies in darkness;
-- **plays it live, right in the page**: press *Listen live* and Skywave streams the real off-air signal from a public [UberSDR](https://ubersdr.org) receiver near where the broadcast is beamed. No receiver software, no waterfall, no new tab.
+- **plays it live, right in the page**: press *Listen live* and Skywave briefly measures the signal on the three best-placed public [UberSDR](https://ubersdr.org) receivers, then streams from the clearest one. No receiver software, no waterfall, no new tab.
 
-While you listen, **the dial tunes the real receiver**: drag it and you hear the actual band — fading, static and all — until you land on the next station. You can switch receivers from the card or by clicking a cyan ring on the map.
+While you listen, **the dial tunes the real receiver**: drag it and you hear the actual band — fading, static and all — until you land on the next station. You can switch receivers from the card (measured signals are shown next to each) or by clicking a cyan ring on the map.
+
+**Scan** (`S`) turns Skywave into a scanning radio: one receiver near you steps through what's on the air, listens about three seconds to each frequency, skips the ones that don't reach, and stays fifteen seconds on the ones that do. Touch the dial and it stops on the current station.
 
 Want the full receiver controls? *More ways to listen* opens a [KiwiSDR](http://kiwisdr.com/public/) near the target (pre-tuned) or the [Twente WebSDR](http://websdr.ewi.utwente.nl:8901/).
 
 **Logbook** — favourites and every station you stayed with for 30 seconds or more, exportable as CSV. Stored only in your browser.
+
+**Sleep timer & alarm** (`T`, the moon button) — fade out after 15–90 minutes, or wake up to a favourite or recently played station (internet or live shortwave). The alarm needs Skywave left open.
+
+**Install it** — Skywave is a PWA: *Install app* in Chrome/Edge, or *Add to Home Screen* on iOS. It opens full-screen and the app shell works offline.
 
 ### Details that matter
 
@@ -32,7 +38,7 @@ Want the full receiver controls? *More ways to listen* opens a [KiwiSDR](http://
 
 ### Keys
 
-`Space` play/stop · `←` `→` move along the dial · `D` drift · `F` favourite · `/` search · `1` `2` `3` switch rooms · `+` `−` `0` zoom · `?` help
+`Space` play/stop · `←` `→` move along the dial · `D` drift · `S` scan · `T` sleep & alarm · `F` favourite · `/` search · `1` `2` `3` switch rooms · `+` `−` `0` zoom · `?` help
 
 ## Run it locally
 
@@ -72,7 +78,10 @@ css/skywave.css       ink, paper and phosphor
 js/sky.js             sun position, terminator, great circles, propagation rules of thumb
 js/audio.js           Ether (static synth) and Player (CORS → plain fallback, hls.js on demand)
 js/sdr.js             live shortwave: UberSDR client (WSS + Opus, WebCodecs or WASM) and receiver ranking
-js/app.js             map, dial, Broadcast / Shortwave / Logbook
+js/app.js             map, dial, Broadcast / Shortwave / Logbook, scan, public API for timer.js
+js/timer.js           sleep timer and wake-up alarm
+sw.js                 service worker (offline shell, versioned asset cache) — see docs/PWA.md
+manifest.webmanifest  install metadata; icons/ rendered by tools/make-icons.mjs
 functions/api/kiwi.js Cloudflare Pages Function
 build.sh              Pages build step
 tools/                data builder

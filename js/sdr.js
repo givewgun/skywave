@@ -245,6 +245,44 @@
     },
   };
 
+  // ---------------------------------------------------------------- signal probe
+  /** Open a short session on one receiver and measure the signal without decoding audio.
+      Resolves { host, snr } (median of the quality readings, dB) or { host, snr: null } on failure.
+      Used to choose between the best-ranked receivers; each probe lasts about ms and then closes. */
+  async function probe(rx, khz, mode = 'am', ms = 2600) {
+    const sid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(`https://${rx.host}/connection`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_session_id: sid }), signal: ctl.signal });
+      clearTimeout(t);
+      const j = await r.json().catch(() => ({}));
+      if (j && j.allowed === false) return { host: rx.host, snr: null };
+    } catch (e) { /* the stream may still accept us */ }
+    return new Promise((resolve) => {
+      const [lo, hi] = BW[mode] || BW.am;
+      const q = new URLSearchParams({ frequency: String(Math.round(khz * 1000)), mode, bandwidthLow: lo, bandwidthHigh: hi, user_session_id: sid, format: 'opus', version: '4' });
+      const readings = [], readHeader = makeHeaderReader();
+      let ws, done = false;
+      const finish = () => {
+        if (done) return; done = true; clearTimeout(timer);
+        try { ws.onclose = null; ws.close(1000); } catch (e) { /* closed */ }
+        // Ignore the first readings: the receiver's AGC and noise estimate settle after the tune.
+        const s = readings.slice(Math.floor(readings.length / 3)).sort((a, b) => a - b);
+        resolve({ host: rx.host, snr: s.length ? s[Math.floor(s.length / 2)] : null });
+      };
+      const timer = setTimeout(finish, ms + 2500);
+      try { ws = new WebSocket(`wss://${rx.host}/ws?${q}`); } catch (e) { finish(); return; }
+      ws.binaryType = 'arraybuffer';
+      let started = 0;
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === 'string') return;
+        if (!started) { started = performance.now(); setTimeout(finish, ms); }
+        try { const h = readHeader(new Uint8Array(ev.data)); if (h.power != null && h.noise != null) readings.push(h.power - h.noise); } catch (e) { /* skip frame */ }
+      };
+      ws.onerror = finish; ws.onclose = finish;
+    });
+  }
+
   // ---------------------------------------------------------------- receiver directory
   const Receivers = {
     list: [], live: false,
@@ -289,5 +327,5 @@
   };
   if (window.UBER_SNAPSHOT) Receivers.list = Receivers.fromApi(window.UBER_SNAPSHOT.instances || []);
 
-  window.SkySDR = { Live, Receivers };
+  window.SkySDR = { Live, Receivers, probe };
 })();

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#131c30"/>
+      <stop offset="60%" stop-color="#0a0e18"/>
+      <stop offset="100%" stop-color="#07090f"/>
+    </radialGradient>
+    <radialGradient id="beacon-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffb547" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#ffb547" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#ffb547" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wave-stroke" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffb547"/>
+      <stop offset="50%" stop-color="#ffd07a"/>
+      <stop offset="100%" stop-color="#ffb547"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed #07090f square for adaptive / maskable crops -->
+  <rect width="512" height="512" fill="#07090f"/>
+  <rect width="512" height="512" fill="url(#sky)"/>
+
+  <!-- Artwork scaled inside the 80% safe circle (r <= 204.8 around 256,256) -->
+  <circle cx="256" cy="256" r="176" fill="none" stroke="#ece3cf" stroke-opacity="0.07" stroke-width="2"/>
+
+  <circle cx="256" cy="178" r="90" fill="url(#beacon-glow)"/>
+  <circle cx="256" cy="178" r="38" fill="none" stroke="#ffb547" stroke-opacity="0.24" stroke-width="2"/>
+
+  <path d="M120 290c45-82 91-82 136 0s91 82 136 0" fill="none" stroke="url(#wave-stroke)" stroke-width="24" stroke-linecap="round"/>
+  <circle cx="256" cy="178" r="22" fill="#ffb547"/>
+  <circle cx="250" cy="172" r="6" fill="#ece3cf" fill-opacity="0.45"/>
+</svg>

@@ -4,7 +4,7 @@
 set -euo pipefail
 rm -rf dist
 mkdir -p dist
-cp -r index.html css js data _headers dist/
+cp -r index.html css js data icons manifest.webmanifest sw.js _headers dist/
 
 # Cache-bust: stamp every local script/stylesheet URL with the commit, so a deploy never
 # pairs new HTML with yesterday's cached JavaScript.
