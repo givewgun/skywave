@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-Skywave (`https://radio.givewgun.com`, `github.com/givewgun/skywave`) is a static, no-build web application combining an internet radio atlas (backed by the community Radio Browser directory) with a live shortwave monitor (EiBi broadcast schedule, live greyline propagation map, in-page audio via public UberSDR receivers over WSS/Opus, and links/iframes to KiwiSDR and University of Twente WebSDR receivers). All browser code runs as classic `<script>` tags loaded from `index.html`, reading build-time snapshots from `data/*.js` and fetching live directories, audio streams, and lazy-loaded codecs directly from external services—with a single Cloudflare Pages Function (`functions/api/kiwi.js`) relaying the plain-HTTP KiwiSDR directory for HTTPS visitors.
+Skywave (`https://skywave.givewgun.com`, `github.com/givewgun/skywave`) is a static, no-build web application combining an internet radio atlas (backed by the community Radio Browser directory) with a live shortwave monitor (EiBi broadcast schedule, live greyline propagation map, in-page audio via public UberSDR receivers over WSS/Opus, and links/iframes to KiwiSDR and University of Twente WebSDR receivers). All browser code runs as classic `<script>` tags loaded from `index.html`, reading build-time snapshots from `data/*.js` and fetching live directories, audio streams, and lazy-loaded codecs directly from external services—with a single Cloudflare Pages Function (`functions/api/kiwi.js`) relaying the plain-HTTP KiwiSDR directory for HTTPS visitors.
 
 ```mermaid
 flowchart LR
@@ -221,13 +221,13 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 ## 7. Hosting & deployment
 
 - **Cloudflare Pages:** Connected to `github.com/givewgun/skywave` (`main`). Push to `main` runs `bash build.sh`, which wipes/creates `dist/` and copies `index.html`, `css/`, `js/`, `data/`, and `_headers`. Cloudflare Pages automatically detects and deploys `functions/` from the repo root.
-- **Custom domain:** `https://radio.givewgun.com`.
+- **Custom domains:** `https://skywave.givewgun.com` (main) and `https://radio.givewgun.com`, both CNAMEs to `skywave-radio.pages.dev` in the givewgun.com zone.
 - **Headers (`_headers`):** Sets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy: geolocation=(self), microphone=(), camera=()` on `/*`, plus `Cache-Control: public, max-age=3600` on `/data/*` and `max-age=600` on `/js/*` and `/css/*`.
 - **`functions/api/kiwi.js` (`GET /api/kiwi`):** The public KiwiSDR directory (`http://rx.linkfanel.net/kiwisdr_com.js`) is only served over plain HTTP, which browsers block as mixed content on HTTPS pages. This Pages Function fetches it server-side (`cf: { cacheTtl: 600 }`), parses the JS array, filters active/online receivers with valid GPS and `http(s)` URLs, returns compact 9-column JSON arrays, and caches the response in `caches.default` for 10 minutes (`TTL = 600`). Returns `502` on upstream failure (client silently keeps `KIWI_SNAPSHOT`).
 
 ### Mixed-content behavior (HTTPS vs `http://` / `file://`)
 
-| Capability | `https://radio.givewgun.com` (`SECURE = true`) | Local `http://` or `file://` (`SECURE = false`) |
+| Capability | `https://skywave.givewgun.com` (`SECURE = true`) | Local `http://` or `file://` (`SECURE = false`) |
 | --- | --- | --- |
 | UberSDR in-page live shortwave | Works (HTTPS `/connection` + WSS `/ws`; `fromApi` requires `tls` & `https://`). | Works. |
 | KiwiSDR live directory refresh | Fetches `/api/kiwi` Pages Function. | Injects `<script src="http://rx.linkfanel.net/kiwisdr_com.js">`. |
@@ -252,7 +252,7 @@ Implemented in `js/sdr.js` against `ka9q_ubersdr` (`github.com/madpsy/ka9q_ubers
 - **Rule-of-thumb propagation model:** `Sky.pathScore()` and `Sky.bandAdvice()` use distance, frequency, and path darkness heuristics—not a true MUF/VOACAP model (no solar flux, geomagnetic Kp, antenna gain, or transmitter power).
 - **UberSDR geographic gaps:** Coverage is concentrated in Europe and North America, with major blind spots (e.g., no receivers in Africa and sparse coverage in parts of Asia/South America), so signals beamed there fall back to distant receivers or external KiwiSDR links.
 - **Schedule freshness & simplified date rules:** EiBi season rollovers (late March and late October) rely on the weekly Monday GitHub Action or a manual `build-data.mjs` run (`#sw-sub` warns after `E.ends`). Monthly nth-weekday entries like `1.Sa` are simplified to every matching weekday (`build-data.mjs:103`).
-- **HTTPS mixed-content limits:** Plain-HTTP KiwiSDR/WebSDR receivers still open in a separate tab on `https://radio.givewgun.com`, plain-HTTP internet streams cannot play inline, and non-CORS streams disable the oscilloscope and Vintage filter.
+- **HTTPS mixed-content limits:** Plain-HTTP KiwiSDR/WebSDR receivers still open in a separate tab on `https://skywave.givewgun.com`, plain-HTTP internet streams cannot play inline, and non-CORS streams disable the oscilloscope and Vintage filter.
 - **No automated tests:** There is no test suite or CI check covering `sky.js` math, `sdr.js` v4 header parsing/state transitions, or `build-data.mjs` EiBi parsing.
 - **Next steps:**
   1. Add lightweight `node --test` unit tests for `js/sky.js`, `js/sdr.js` (`uvarint`/`makeHeaderReader`/`Receivers.rank`), and `tools/build-data.mjs` (`parseReadme`/`parseDays`/`parseSchedule`).

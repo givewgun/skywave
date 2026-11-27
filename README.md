@@ -2,7 +2,7 @@
 
 Listen to radio from every country, and to **real shortwave** through public software-defined receivers around the world — on a live map that shows where the sun has set.
 
-**▶ [radio.givewgun.com](https://radio.givewgun.com)**
+**▶ [skywave.givewgun.com](https://skywave.givewgun.com)** (also at radio.givewgun.com)
 
 ![Skywave in shortwave mode: world map with the greyline, transmitters on air, a signal path from Kashgar to Europe, and the tuning dial on the 31 m band](docs/screenshot.jpg)
 
