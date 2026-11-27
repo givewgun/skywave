@@ -1,0 +1,7 @@
+{
+  "name": "skywave-tools",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build-data.mjs" },
+  "dependencies": { "topojson-client": "^3.1.0", "world-atlas": "^2.0.2", "world-countries": "^5.0.0" }
+}

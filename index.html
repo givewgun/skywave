@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Skywave — a night atlas of world radio</title>
+<meta name="description" content="Listen to radio from every country and to live shortwave through public SDR receivers. Live day/night greyline, on-air-now shortwave schedule, and a tuning dial with real static.">
+<meta name="theme-color" content="#07090f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2307090f'/%3E%3Cpath d='M8 38c8-14 16-14 24 0s16 14 24 0' fill='none' stroke='%23ffb547' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='20' r='4' fill='%23ffb547'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,300..500&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/skywave.css">
+</head>
+<body data-mode="broadcast">
+<div class="grain" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 64 32" aria-hidden="true"><path d="M2 22c7.5-13 15-13 22.5 0S39.5 35 47 22 59.5 9 62 14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="32" cy="8" r="3" fill="currentColor"/></svg>
+    <div>
+      <h1>Skywave</h1>
+      <p class="tagline">a night atlas of world radio</p>
+    </div>
+  </div>
+
+  <nav class="modes" role="tablist" aria-label="Mode">
+    <button role="tab" data-mode="broadcast" aria-selected="true"><span class="k">1</span>Broadcast</button>
+    <button role="tab" data-mode="shortwave" aria-selected="false"><span class="k">2</span>Shortwave</button>
+    <button role="tab" data-mode="logbook" aria-selected="false"><span class="k">3</span>Logbook</button>
+  </nav>
+
+  <div class="clocks" aria-live="off">
+    <div class="clock"><span class="lbl">UTC</span><span id="utc" class="mono">--:--</span></div>
+    <div class="clock"><span class="lbl">Local</span><span id="local" class="mono">--:--</span></div>
+    <button id="sky-chip" class="sky-chip" title="Sky at your home location — click to set home">
+      <span class="sky-dot"></span><span id="sky-text">reading the sky…</span>
+    </button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="atlas" aria-label="World map">
+    <svg id="map" viewBox="0 0 1000 394.4" preserveAspectRatio="xMidYMid meet" role="img" aria-label="World map with day and night">
+      <defs>
+        <radialGradient id="ocean" cx="50%" cy="45%" r="75%">
+          <stop offset="0" stop-color="#0f1626"/><stop offset="1" stop-color="#070a12"/>
+        </radialGradient>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        <filter id="soft"><feGaussianBlur stdDeviation="0.6"/></filter>
+      </defs>
+      <rect class="ocean" x="0" y="0" width="1000" height="394.4" fill="url(#ocean)"/>
+      <g id="graticule"></g>
+      <g id="land"></g>
+      <image id="night" x="0" y="0" width="1000" height="394.4" preserveAspectRatio="none"/>
+      <g id="paths"></g>
+      <g id="rx-layer"></g>
+      <g id="tx-layer"></g>
+      <g id="pin-layer"></g>
+      <g id="sun-layer"></g>
+    </svg>
+    <div class="map-tip" id="map-tip" hidden></div>
+    <div class="map-tools">
+      <button id="zoom-in" title="Zoom in (+)">+</button>
+      <button id="zoom-out" title="Zoom out (−)">−</button>
+      <button id="zoom-reset" title="Whole world (0)">◯</button>
+      <button id="toggle-rx" class="on" title="Show public SDR receivers">SDR</button>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <aside class="panel" id="panel" aria-label="Stations">
+    <!-- Broadcast -->
+    <div class="view" data-view="broadcast">
+      <div class="panel-head">
+        <div class="crumbs" id="bc-crumbs"></div>
+        <div class="search">
+          <input id="bc-search" type="search" placeholder="Search stations, cities, genres…" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+        </div>
+        <div class="chips" id="bc-chips"></div>
+      </div>
+      <div class="list" id="bc-list" tabindex="-1"></div>
+    </div>
+
+    <!-- Shortwave -->
+    <div class="view" data-view="shortwave" hidden>
+      <div class="panel-head">
+        <div class="sw-head">
+          <div>
+            <h2 class="sw-title">On the air now</h2>
+            <p class="sw-sub" id="sw-sub">EiBi schedule</p>
+          </div>
+          <label class="toggle"><input type="checkbox" id="sw-utility"> utilities</label>
+        </div>
+        <div id="ribbon" class="ribbon" aria-label="Band activity"></div>
+        <div class="sw-filters">
+          <div class="search">
+            <input id="sw-search" type="search" placeholder="Station, frequency, country…" autocomplete="off" spellcheck="false">
+            <kbd>/</kbd>
+          </div>
+          <select id="sw-lang" aria-label="Language"><option value="">All languages</option></select>
+        </div>
+      </div>
+      <div id="sw-detail" class="sw-detail" hidden></div>
+      <div class="list" id="sw-list" tabindex="-1"></div>
+    </div>
+
+    <!-- Logbook -->
+    <div class="view" data-view="logbook" hidden>
+      <div class="panel-head">
+        <h2 class="sw-title">Logbook</h2>
+        <p class="sw-sub">Favourites and every station you stayed with for more than half a minute. Stored only in this browser.</p>
+        <div class="chips" id="log-chips"></div>
+      </div>
+      <div class="list" id="log-list"></div>
+    </div>
+  </aside>
+</main>
+
+<section class="sdr-drawer" id="sdr-drawer" hidden aria-label="Live SDR receiver">
+  <div class="sdr-bar">
+    <span class="live-dot"></span>
+    <span id="sdr-title" class="sdr-title">Receiver</span>
+    <a id="sdr-pop" class="btn ghost" target="_blank" rel="noopener">Open in tab ↗</a>
+    <button id="sdr-close" class="btn ghost" title="Close receiver">Close ✕</button>
+  </div>
+  <iframe id="sdr-frame" title="Live SDR receiver" allow="autoplay; microphone 'none'" referrerpolicy="no-referrer"></iframe>
+</section>
+
+<footer class="dock" aria-label="Receiver">
+  <div class="display">
+    <canvas id="scope" width="240" height="56" aria-hidden="true"></canvas>
+    <div class="np">
+      <div class="np-line1"><span id="np-freq" class="np-freq mono"></span><span id="np-name" class="np-name">Turn the dial</span></div>
+      <div class="np-line2" id="np-meta">Drag the dial, press <kbd>D</kbd> to drift, or pick a country on the map.</div>
+    </div>
+  </div>
+
+  <div class="dial-wrap">
+    <canvas id="dial" aria-label="Tuning dial" tabindex="0"></canvas>
+    <div class="needle" aria-hidden="true"></div>
+  </div>
+
+  <div class="controls">
+    <button id="btn-prev" class="ctl" title="Previous (←)" aria-label="Previous">
+      <svg viewBox="0 0 24 24"><path d="M7 5v14M19 5l-9 7 9 7z"/></svg></button>
+    <button id="btn-play" class="ctl big" title="Play / stop (Space)" aria-label="Play">
+      <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>
+      <svg class="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+      <span class="spinner"></span></button>
+    <button id="btn-next" class="ctl" title="Next (→)" aria-label="Next">
+      <svg viewBox="0 0 24 24"><path d="M17 5v14M5 5l9 7-9 7z"/></svg></button>
+    <button id="btn-drift" class="ctl wide" title="Drift — tune somewhere unexpected (D)">
+      <svg viewBox="0 0 24 24"><path d="M3 15c3-6 6-6 9 0s6 6 9 0"/></svg><span>Drift</span></button>
+    <button id="btn-fav" class="ctl" title="Favourite (F)" aria-label="Favourite">
+      <svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg></button>
+    <div class="knobs">
+      <label title="Volume"><span>Vol</span><input id="vol" type="range" min="0" max="1" step="0.01" value="0.8"></label>
+      <label title="Shortwave atmosphere: static bed under the stream"><span>Ether</span><input id="ether" type="range" min="0" max="1" step="0.01" value="0"></label>
+      <label class="toggle" title="Narrow AM bandwidth and tube warmth (needs a CORS-friendly stream)"><input type="checkbox" id="vintage"> Vintage</label>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="home-dialog" class="sheet">
+  <form method="dialog">
+    <h3>Your listening post</h3>
+    <p>Skywave uses your location to read the sky over you and judge which shortwave paths are open. It never leaves this browser.</p>
+    <div class="row">
+      <button type="button" id="home-geo" class="btn">Use my location</button>
+      <button type="button" id="home-pick" class="btn ghost">Click on the map</button>
+    </div>
+    <p class="fine" id="home-now"></p>
+    <div class="row end"><button class="btn ghost" value="close">Done</button></div>
+  </form>
+</dialog>
+
+<dialog id="help-dialog" class="sheet">
+  <form method="dialog">
+    <h3>Keys</h3>
+    <dl class="keys">
+      <dt>Space</dt><dd>play / stop</dd>
+      <dt>← →</dt><dd>previous / next on the dial</dd>
+      <dt>D</dt><dd>drift to a surprise station</dd>
+      <dt>F</dt><dd>favourite</dd>
+      <dt>/</dt><dd>search</dd>
+      <dt>1 2 3</dt><dd>Broadcast · Shortwave · Logbook</dd>
+      <dt>+ − 0</dt><dd>zoom the map</dd>
+      <dt>Esc</dt><dd>back / close</dd>
+    </dl>
+    <p class="fine">Station directory: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">radio-browser.info</a> (community, open). Shortwave schedule: <a href="http://www.eibispace.de" target="_blank" rel="noopener">EiBi</a>. Receivers: <a href="http://kiwisdr.com/public/" target="_blank" rel="noopener">KiwiSDR public list</a> and <a href="http://websdr.org" target="_blank" rel="noopener">WebSDR</a>. Map: Natural Earth.</p>
+    <div class="row end"><button class="btn ghost" value="close">Close</button></div>
+  </form>
+</dialog>
+
+<script src="data/world.js"></script>
+<script src="data/eibi.js"></script>
+<script src="data/kiwi.js"></script>
+<script src="js/sky.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
