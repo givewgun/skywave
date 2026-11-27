@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const { Ether, Player } = window.SkyAudio;
+  const SDR = window.SkySDR;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -236,6 +237,9 @@
     } else if (el.classList.contains('tx')) {
       const list = state.onAir.filter((b) => b.key === el.dataset.key);
       html = `<b>${esc(list[0].site || ituName(list[0].txc))}</b> <span class="d">${esc(ituName(list[0].txc))} · ${list.length} on air</span>`;
+    } else if (el.classList.contains('ux')) {
+      const r = SDR.Receivers.list.find((x) => x.host === el.dataset.host);
+      html = r ? `<b>${esc(r.callsign || r.name)}</b> <span class="d">${esc(r.loc)}</span><br><span class="d">live receiver · ${r.free} free · click to listen through it</span>` : '';
     } else if (el.classList.contains('rx')) {
       const k = state.kiwi[+el.dataset.i];
       html = `<b>${esc(k.name)}</b><br><span class="d">${k.users}/${k.max} listeners · click to open</span>`;
@@ -253,6 +257,14 @@
       pickingHome = false; $('.atlas').classList.remove('picking'); toast('Listening post set.'); return;
     }
     const el = hitTarget(e); if (!el) return;
+    if (el.classList.contains('ux')) {
+      const r = SDR.Receivers.list.find((x) => x.host === el.dataset.host); const b = state.sw.sel;
+      if (!r) return;
+      if (!b) { toast('Pick a station first, then choose a receiver.'); return; }
+      const ok = SDR.Receivers.rank(b.khz).find((x) => x.host === r.host);
+      if (!ok) { toast(`${esc(r.callsign || r.name)} can't take this frequency right now.`); return; }
+      state.sw.rx = { ...ok, km: Sky.distance(targetPoint(b.target) || (b.lat != null ? [b.lat, b.lon] : [state.home.lat, state.home.lon]), [ok.lat, ok.lon]) }; state.sw.rxFor = b.id; Ether.init(); playLive(b, state.sw.rx); return;
+    }
     if (el.classList.contains('rx')) { const k = state.kiwi[+el.dataset.i]; openReceiver(k, state.sw.sel); return; }
     if (el.classList.contains('tx')) { setMode('shortwave'); state.sw.site = el.dataset.key; renderShortwave(); return; }
     if (el.classList.contains('country') && el.dataset.cc) {
@@ -387,9 +399,21 @@
         }
       }
     },
+    /** Frequency under the needle on the shortwave scale, or null between bands. */
+    khzAt(x = this.offset) {
+      const s = this.segs.find((g) => x >= g.x0 && x <= g.x1);
+      return s ? Math.round(s.lo + (x - s.x0) / s.scale) : null;
+    },
     scan() {
       const n = this.nearest(); if (!n) return;
       const dist = n.d;
+      if (this.kind === 'sw' && SDR.Live.active) {
+        // A live receiver is open: really tune it. Its own band noise replaces the synthesized static.
+        const k = this.khzAt();
+        if (k) { SDR.Live.tune(k, SDR.Live.mode); $('#np-freq').textContent = fmtKhz(k); }
+        if (dist < 6 && n.it.key !== this.peekKey) { this.peekKey = n.it.key; peek(n.it); }
+        return;
+      }
       const beat = this.kind === 'sw' ? (dist / (n.it.scale || 1)) * 1000 : dist * 45;
       Ether.tune(clamp(0.25 + dist / 30, 0.25, 1), dist < 60 ? beat : null);
       if (dist < 6 && n.it.key !== this.peekKey) { this.peekKey = n.it.key; peek(n.it); }
@@ -440,7 +464,7 @@
       });
       const up = () => {
         if (!this.dragging) return; this.dragging = false;
-        let v = performance.now() - lastT > 80 ? 0 : this.vel * 16, last = performance.now();
+        let v = performance.now() - lastT > 80 ? 0 : clamp(this.vel * 16, -28, 28), last = performance.now(); // capped: a flick crosses a band, not the whole scale
         const coast = (t = performance.now()) => {
           const dt = Math.max(1, t - last); last = t;
           if (Math.abs(v) < 0.6) { this.settle(); return; }
@@ -646,7 +670,9 @@
   // ---------------------------------------------------------------- playback
   let logTimer = 0;
   async function playStation(s) {
+    if (liveFor != null) { SDR.Live.stop(); liveFor = null; if (state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel); }
     state.current = s; Ether.init();
+    setMedia(s.name, [s.state, s.country].filter(Boolean).join(', '));
     document.body.classList.add('tuning'); document.body.classList.remove('playing');
     $('#np-freq').textContent = ''; $('#np-name').textContent = s.name;
     $('#np-meta').textContent = 'Searching the ether…';
@@ -679,7 +705,10 @@
     }
   }
   function stopPlayback() {
-    Player.stop(); Ether.settle(0.3); clearTimeout(logTimer);
+    const wasLive = liveFor != null;
+    Player.stop(); SDR.Live.stop(); liveFor = null; Ether.settle(0.3); clearTimeout(logTimer);
+    if (wasLive) $('#np-meta').textContent = 'Stopped — press ▶ to listen again.';
+    if (wasLive && state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel);
     document.body.classList.remove('playing', 'tuning'); document.title = 'Skywave — a night atlas of world radio';
   }
   Player.on('state', (s) => {
@@ -697,7 +726,7 @@
     if (state.mode === 'shortwave') {
       const pool = state.onAir.filter((b) => b.score >= 0.5 && !b.utility);
       const b = (pool.length ? pool : state.onAir)[Math.floor(Math.random() * (pool.length || state.onAir.length))];
-      if (b) { selectBroadcast(b, { focus: true }); toast(`Drifted to ${fmtKhz(b.khz)} · ${esc(b.station)}`); }
+      if (b) { selectBroadcast(b, { focus: true }); if (!(SDR.Live.active && liveFor === b.id)) playLive(b); toast(`Drifted to ${fmtKhz(b.khz)} · ${esc(b.station)}`); }
       return;
     }
     if (state.country && state.stations.length && Math.random() < 0.7) {
@@ -748,7 +777,7 @@
       if (!on || !(days & (1 << d))) return;
       if (from && ord(today) < ord(from)) return;
       if (to && ord(today) > ord(to)) return;
-      const utility = lng.startsWith('-');
+      const utility = lng.startsWith('-') || !Sky.bandOf(khz); // outside broadcast bands: aviation, maritime, time signals…
       const tx = lat != null ? [lat, lon] : null;
       const km = tx ? Sky.distance(tx, home) : null;
       const dark = tx && sun ? Sky.darkFraction(tx, home, sun) : 0.5;
@@ -855,6 +884,9 @@
       const pick = pickSet.has(k);
       frag.appendChild(circle('rx' + (pick ? ' pick' : '') + (k.users >= k.max ? ' busy' : ''), k.lat, k.lon, pick ? 2.4 : 1.05, { i }));
     });
+    // Live-capable receivers (play inside Skywave) drawn over the KiwiSDR dots.
+    const cur = state.sw.rx && state.sw.rx.host;
+    SDR.Receivers.list.forEach((r) => frag.appendChild(circle('ux' + (r.host === cur ? ' pick' : '') + (r.free > 0 ? '' : ' busy'), r.lat, r.lon, r.host === cur ? 3.2 : 2, { host: r.host })));
     g.appendChild(frag);
   }
 
@@ -897,20 +929,49 @@
     $(`#sw-list [data-sw="${b.id}"]`)?.classList.add('active');
     $('#np-freq').textContent = fmtKhz(b.khz); $('#np-name').textContent = b.station;
     $('#np-meta').textContent = `${langName(b.lng)} → ${targetLabel(b.target)} · from ${b.site || ituName(b.txc)} · pick a receiver to listen`;
+    if (SDR.Live.active && fromDial) {
+      SDR.Live.tune(b.khz, liveMode(b)); liveFor = b.id; armLiveLog(b, state.sw.rx);
+      liveMeta(); document.title = `${fmtKhz(b.khz)} ${b.station} · Skywave`; setMedia(b.station, `${fmtKhz(b.khz)} · live via ${state.sw.rx ? state.sw.rx.callsign || state.sw.rx.name : ''}`);
+    }
     renderDetail(b); updateFav();
+    if (SDR.Live.active && !fromDial && liveFor !== b.id) playLive(b); // new station from the list: best receiver for its target
     if (!fromDial) Dial.goto('k' + b.khz);
     if (focus && b.lat != null) focusOn(b.lat, b.lon, 520);
     setHash({ sw: b.khz });
   }
 
+  /** Live (in-page) receivers for a broadcast, best first: near where the signal is beamed. */
+  function liveChoices(b) {
+    const tp = targetPoint(b.target) || (b.lat != null ? [b.lat, b.lon] : [state.home.lat, state.home.lon]);
+    return SDR.Receivers.rank(b.khz, tp, b.lat != null ? [b.lat, b.lon] : null).slice(0, 8);
+  }
   function renderDetail(b) {
     const el = $('#sw-detail'); el.hidden = false;
     const { inTarget, mine } = pickReceivers(b);
+    const live = liveChoices(b);
+    // Re-pick the receiver for each new station, unless one is already streaming it.
+    if (state.sw.rxFor !== b.id || !state.sw.rx) {
+      const keep = SDR.Live.active && state.sw.rx && state.sw.rx.host === SDR.Live.host;
+      if (!keep) state.sw.rx = live[0] || null;
+      state.sw.rxFor = b.id;
+    }
+    const rx = state.sw.rx, near = rx && live.find((r) => r.host === rx.host);
+    if (rx && !near) live.push({ ...rx, km: Sky.distance(targetPoint(b.target) || (b.lat != null ? [b.lat, b.lon] : [state.home.lat, state.home.lon]), [rx.lat, rx.lon]) });
+    const isLive = SDR.Live.active && liveFor === b.id;
     drawRx([...inTarget, ...mine]); drawPaths(b);
     const verdict = b.score > 0.7 ? 'likely audible where you are' : b.score > 0.4 ? 'worth a try from where you are' : b.score > 0.15 ? 'a long shot from where you are' : 'unlikely to reach you — use a receiver near the target';
     const rxBtn = (k, why) => `<a class="rx-btn" href="${esc(kiwiUrl(k, b))}" target="_blank" rel="noopener" data-rx="${state.kiwi.indexOf(k)}">
-      <span class="a">${esc(k.name)}</span><span class="b">${esc(why)} · ${k.users}/${k.max} listening · ${Math.round(Sky.distance([k.lat, k.lon], [state.home.lat, state.home.lon])).toLocaleString()} km from you</span><span class="c">Listen ▸</span></a>`;
-    el.innerHTML = `<div class="hd"><h3>${esc(flagOf(b.iso))} ${esc(b.station)}</h3><span class="f">${fmtKhz(b.khz)}</span></div>
+      <span class="a">${esc(k.name)}</span><span class="b">${esc(why)} · ${k.users}/${k.max} listening · ${Math.round(Sky.distance([k.lat, k.lon], [state.home.lat, state.home.lon])).toLocaleString()} km from you</span><span class="c">Open ↗</span></a>`;
+    const via = rx
+      ? `through <b>${esc(rx.callsign || rx.name)}</b> · ${esc(rx.loc || rx.cc)}<small>a real receiver${near ? ` ${Math.round(near.km).toLocaleString()} km from where this is beamed` : ''} · ${rx.free} free slot${rx.free === 1 ? '' : 's'}</small>`
+      : 'No live receiver is free on this frequency right now.<small>Try “More ways to listen”.</small>';
+    const pick = live.length > 1 ? `<select class="rx-pick" data-rx-pick aria-label="Choose receiver">${live.map((r) => `<option value="${esc(r.host)}"${rx && r.host === rx.host ? ' selected' : ''}>${esc(r.callsign || r.name)} — ${esc(r.loc || r.cc)} · ${Math.round(r.km).toLocaleString()} km</option>`).join('')}</select>` : '';
+    el.innerHTML = `<div class="hd"><h3>${esc(flagOf(b.iso))} ${esc(b.station)}</h3><span class="f">${fmtKhz(b.khz)}</span><button class="x" data-close-detail aria-label="Close">✕</button></div>
+      <div class="listen">
+        <button class="listen-btn${isLive ? ' on' : ''}" data-live${rx || isLive ? '' : ' disabled'}>${isLive ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Listening · stop' : '▶&nbsp; Listen live'}</button>
+        <div class="via">${via}</div>
+        ${pick}
+      </div>
       <dl class="facts">
         <dt>LANGUAGE</dt><dd>${esc(langName(b.lng))}</dd>
         <dt>FROM</dt><dd>${esc(b.site || '—')}${b.txc ? ', ' + esc(ituName(b.txc)) : ''}</dd>
@@ -918,12 +979,69 @@
         <dt>ON AIR</dt><dd>${hhmm(b.start)}–${hhmm(b.end)} UTC · ${b.endsIn < 60 ? b.endsIn + ' min left' : Math.floor(b.endsIn / 60) + ' h ' + (b.endsIn % 60) + ' min left'}</dd>
         <dt>TO YOU</dt><dd>${b.km != null ? `${Math.round(b.km).toLocaleString()} km · ${Math.round(b.dark * 100)}% of the path in darkness · ${verdict}` : 'transmitter site unknown'}</dd>
       </dl>
-      <div class="rxs">${inTarget.map((k) => rxBtn(k, 'near the target')).join('')}${mine.map((k) => rxBtn(k, 'closest to you')).join('')}</div>
-      <div class="alt">
-        <a class="btn ghost" href="${esc(twenteUrl(b))}" target="_blank" rel="noopener" data-twente>Twente WebSDR ↗</a>
-        <button class="btn ghost" data-stream>Find internet stream</button>
-        <button class="btn ghost" data-close-detail>✕</button>
-      </div>`;
+      <details class="more"><summary>More ways to listen</summary>
+        <p class="fine">Full receiver controls (waterfall, filters) in the receiver's own page:</p>
+        <div class="rxs">${inTarget.map((k) => rxBtn(k, 'KiwiSDR near the target')).join('')}${mine.map((k) => rxBtn(k, 'KiwiSDR closest to you')).join('')}</div>
+        <div class="alt">
+          <a class="btn ghost" href="${esc(twenteUrl(b))}" target="_blank" rel="noopener" data-twente>Twente WebSDR ↗</a>
+          <button class="btn ghost" data-stream>Station's internet stream</button>
+        </div>
+      </details>`;
+  }
+
+  // ---------------------------------------------------------------- live shortwave (UberSDR, in page)
+  let liveFor = null, liveMetaT = 0;
+  const liveMode = (b) => (!b ? 'am' : b.lng === '-CW' ? 'cwu' : /^-(TY|HF|DG)/.test(b.lng) || !Sky.bandOf(b.khz) ? 'usb' : 'am');
+  function armLiveLog(b, rx) {
+    clearTimeout(logTimer);
+    logTimer = setTimeout(() => addLog({ type: 'sw', id: b.id, khz: b.khz, name: b.station, iso: b.iso, lng: b.lng, target: b.target, rx: rx ? (rx.callsign || rx.name) : '' }), 30000);
+  }
+  function liveMeta() {
+    const rx = state.sw.rx; if (!rx || !SDR.Live.active) return;
+    const snr = SDR.Live.snr;
+    $('#np-meta').textContent = `LIVE · ${rx.callsign || rx.name}, ${rx.loc || rx.cc}${snr != null && isFinite(snr) ? (snr < 3 ? ' · weak signal' : ` · signal ${Math.round(snr)} dB above noise`) : ''}`;
+  }
+  async function playLive(b, rx = state.sw.rx) {
+    if (!rx) { if (liveFor != null) stopPlayback(); toast('No live receiver is free on this frequency — open “More ways to listen”.'); return; }
+    Player.stop(); Ether.settle(0.2); clearTimeout(logTimer);
+    state.sw.rx = rx; liveFor = b.id;
+    document.body.classList.add('tuning'); document.body.classList.remove('playing');
+    $('#np-freq').textContent = fmtKhz(b.khz); $('#np-name').textContent = b.station;
+    $('#np-meta').textContent = `Connecting to ${rx.callsign || rx.name} · ${rx.loc || rx.cc}…`;
+    renderDetail(b);
+    try { await SDR.Live.connect(rx, b.khz, liveMode(b)); }
+    catch (e) {
+      if (/superseded/.test(e.message)) return;
+      liveFor = null; document.body.classList.remove('tuning', 'playing');
+      $('#np-meta').textContent = `${e.message}. Pick another receiver from the list.`;
+      if (state.sw.sel) renderDetail(state.sw.sel);
+      return;
+    }
+    document.body.classList.remove('tuning'); document.body.classList.add('playing');
+    document.title = `${fmtKhz(b.khz)} ${b.station} · Skywave`;
+    liveMeta(); armLiveLog(b, rx); setMedia(b.station, `${fmtKhz(b.khz)} · live via ${rx.callsign || rx.name}`);
+    if (state.sw.sel) renderDetail(state.sw.sel);
+  }
+  SDR.Live.on('state', (s, info) => {
+    if (s === 'ended' || s === 'error') {
+      clearTimeout(logTimer); liveFor = null;
+      document.body.classList.remove('playing', 'tuning');
+      if (info && info.message) $('#np-meta').textContent = `${info.message} — press ▶ to listen again.`;
+      if (state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel);
+    }
+  });
+  SDR.Live.on('quality', () => { const t = performance.now(); if (t - liveMetaT > 1000) { liveMetaT = t; liveMeta(); } });
+
+  function setMedia(title, artist) {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title, artist, album: 'Skywave' });
+      navigator.mediaSession.setActionHandler('play', () => $('#btn-play').click());
+      navigator.mediaSession.setActionHandler('pause', () => stopPlayback());
+      navigator.mediaSession.setActionHandler('stop', () => stopPlayback());
+      navigator.mediaSession.setActionHandler('nexttrack', () => Dial.nudge(1));
+      navigator.mediaSession.setActionHandler('previoustrack', () => Dial.nudge(-1));
+    } catch (e) { /* unsupported action */ }
   }
 
   function openReceiver(k, b, override, opened = false) {
@@ -951,6 +1069,11 @@
     });
     $('#sw-detail').addEventListener('click', async (e) => {
       const b = state.sw.sel; if (!b) return;
+      if (e.target.closest('[data-live]')) {
+        Ether.init();
+        if (SDR.Live.active && liveFor === b.id) stopPlayback(); else playLive(b);
+        return;
+      }
       const rx = e.target.closest('[data-rx]');
       if (rx) { if (!SECURE) e.preventDefault(); openReceiver(state.kiwi[+rx.dataset.rx], b, null, SECURE); return; }
       if (e.target.closest('[data-twente]')) { if (!SECURE) e.preventDefault(); openReceiver({ name: 'University of Twente WebSDR' }, b, twenteUrl(b), SECURE); return; }
@@ -964,6 +1087,12 @@
           playStation(s); toast(`Streaming ${esc(s.name)} instead of the air.`);
         } catch (err) { toast('Directory unreachable.'); }
       }
+    });
+    $('#sw-detail').addEventListener('change', (e) => {
+      const sel = e.target.closest('[data-rx-pick]'); const b = state.sw.sel; if (!sel || !b) return;
+      const rx = liveChoices(b).find((r) => r.host === sel.value); if (!rx) return;
+      state.sw.rx = rx; state.sw.rxFor = b.id;
+      if (SDR.Live.active) playLive(b, rx); else renderDetail(b);
     });
     $('#sdr-close').onclick = () => { $('#sdr-drawer').hidden = true; $('#sdr-frame').src = 'about:blank'; };
   }
@@ -1063,8 +1192,9 @@
       g.beginPath(); for (let x = 0; x <= w; x += 30) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, h); } g.moveTo(0, h / 2 + 0.5); g.lineTo(w, h / 2 + 0.5); g.stroke();
       const playing = document.body.classList.contains('playing'), tuning = document.body.classList.contains('tuning');
       g.strokeStyle = '#ffb547'; g.lineWidth = 1.6; g.shadowColor = '#ffb547'; g.shadowBlur = 6; g.beginPath();
-      if (Player.analyser && playing) {
-        Player.analyser.getByteTimeDomainData(buf);
+      const an = SDR.Live.active ? SDR.Live.analyser : Player.analyser;
+      if (an && playing) {
+        an.getByteTimeDomainData(buf);
         for (let i = 0; i < w; i++) { const v = buf[Math.floor(i / w * buf.length)] / 128 - 1; g.lineTo(i, h / 2 + v * h * 0.9); }
       } else {
         const amp = tuning ? 0.32 : playing ? 0.16 : 0.03;
@@ -1125,7 +1255,7 @@
     $('#btn-play').onclick = () => {
       Ether.init();
       if (document.body.classList.contains('playing') || document.body.classList.contains('tuning')) { stopPlayback(); return; }
-      if (state.mode === 'shortwave' && state.sw.sel) { const { inTarget } = pickReceivers(state.sw.sel); if (inTarget[0]) openReceiver(inTarget[0], state.sw.sel); return; }
+      if (state.mode === 'shortwave' && state.sw.sel) { playLive(state.sw.sel); return; }
       if (state.current && state.current.type === 'bc') return playStation(state.current);
       const n = Dial.nearest(); if (n && n.it.kind === 'bc') return playStation(n.it.ref);
       driftNow();
@@ -1137,7 +1267,8 @@
     const vol = store.get('vol', 0.8), eth = store.get('ether', 0);
     $('#vol').value = vol; Player.setVolume(vol);
     $('#ether').value = eth; Ether.bed = eth * 0.12;
-    $('#vol').oninput = (e) => { Player.setVolume(+e.target.value); store.set('vol', +e.target.value); };
+    SDR.Live.setVolume(vol);
+    $('#vol').oninput = (e) => { Player.setVolume(+e.target.value); SDR.Live.setVolume(+e.target.value); store.set('vol', +e.target.value); };
     $('#ether').oninput = (e) => { Ether.init(); Ether.setBed(+e.target.value); store.set('ether', +e.target.value); };
     $('#vintage').onchange = (e) => { Player.setVintage(e.target.checked); if (e.target.checked && Player.el && !Player.routed) toast('This stream blocks audio processing — Vintage applies to CORS-friendly stations.'); };
     $$('.modes button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
@@ -1152,11 +1283,12 @@
     setInterval(tick, 1000 * 5);
     setInterval(skyMinute, 60 * 1000);
     loadKiwi(); scopeLoop();
+    SDR.Receivers.refresh().then(() => { if (state.mode === 'shortwave') { drawRx(); if (state.sw.sel) renderDetail(state.sw.sel); } });
     renderBroadcast();
     loadCounts();
     if (location.hash.length > 1) readHash();
     window.addEventListener('hashchange', () => { if (!hashLock) readHash(); });
-    if (state.home.guess) setTimeout(() => toast('Tip: click the sky chip (top right) to set your listening post — it sharpens the shortwave hints.', 5200), 2500);
+    if (state.home.guess) setTimeout(() => toast('Tip: tap the sky line at the top to set your listening post — it sharpens the shortwave hints.', 5200), 2500);
   }
   boot();
   window.Skywave = { state, Dial, RB }; // handy from the console

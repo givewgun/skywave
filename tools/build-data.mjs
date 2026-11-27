@@ -219,6 +219,19 @@ const kiwiJs = await get('http://rx.linkfanel.net/kiwisdr_com.js');
 const kiwi = parseKiwi(kiwiJs);
 write('kiwi.js', 'KIWI_SNAPSHOT', { built: new Date().toISOString(), cols: ['name', 'url', 'lat', 'lon', 'loc', 'users', 'max', 'snr', 'antenna'], rows: kiwi });
 
+// UberSDR: HTTPS receivers Skywave can stream from inside the page. The app refreshes this
+// live from the directory; the snapshot is the fallback.
+try {
+  const j = JSON.parse(await get('https://instances.ubersdr.org/api/instances'));
+  const keep = ['host', 'name', 'callsign', 'location', 'country_code', 'latitude', 'longitude', 'public_url', 'tls', 'is_online',
+    'max_clients', 'available_clients', 'load_status', 'tuning_range', 'antenna_connected'];
+  const instances = (j.instances || []).filter((i) => i.tls && i.public_url).map((i) => Object.fromEntries(keep.map((k) => [k, i[k]])));
+  for (const i of instances) if (i.tuning_range) i.tuning_range = { min_frequency: i.tuning_range.min_frequency, max_frequency: i.tuning_range.max_frequency };
+  write('uber.js', 'UBER_SNAPSHOT', { built: new Date().toISOString(), instances });
+} catch (e) {
+  console.warn('UberSDR directory unavailable, keeping previous data/uber.js:', e.message);
+}
+
 const world = buildWorld();
 for (const host of ['de1', 'de2', 'fi1', 'nl1', 'at1']) {
   try {

@@ -14,7 +14,11 @@ Listen to radio from every country, and to **real shortwave** through public sof
 
 - draws the signal path from the transmitter to its target, with ionospheric hops, and a second path to you;
 - estimates whether it can reach you, from distance, frequency and how much of the path lies in darkness;
-- suggests live [KiwiSDR](http://kiwisdr.com/public/) receivers near the target area (and one near you) and opens them **already tuned** to the right frequency and mode — or the [Twente WebSDR](http://websdr.ewi.utwente.nl:8901/).
+- **plays it live, right in the page**: press *Listen live* and Skywave streams the real off-air signal from a public [UberSDR](https://ubersdr.org) receiver near where the broadcast is beamed. No receiver software, no waterfall, no new tab.
+
+While you listen, **the dial tunes the real receiver**: drag it and you hear the actual band — fading, static and all — until you land on the next station. You can switch receivers from the card or by clicking a cyan ring on the map.
+
+Want the full receiver controls? *More ways to listen* opens a [KiwiSDR](http://kiwisdr.com/public/) near the target (pre-tuned) or the [Twente WebSDR](http://websdr.ewi.utwente.nl:8901/).
 
 **Logbook** — favourites and every station you stayed with for 30 seconds or more, exportable as CSV. Stored only in your browser.
 
@@ -38,11 +42,13 @@ No build step. Either open `index.html` straight from disk, or serve the folder:
 npx http-server -p 8080
 ```
 
-Running over plain `http://` (or `file://`) unlocks two things HTTPS forbids: KiwiSDR receivers open **inside** the page instead of a new tab, and http-only streams play directly.
+Running over plain `http://` (or `file://`) unlocks two things HTTPS forbids: KiwiSDR receivers open **inside** the page instead of a new tab, and http-only streams play directly. Live shortwave (UberSDR) works everywhere.
+
+Works on phones too: the map, the list and a docked receiver in one column, with lock-screen controls.
 
 ## Refresh the data
 
-`data/` holds the shortwave schedule, a receiver snapshot, the map and directory counts as plain scripts. EiBi publishes a new schedule each season (late March and late October).
+`data/` holds the shortwave schedule, receiver snapshots (KiwiSDR, UberSDR), the map and directory counts as plain scripts. EiBi publishes a new schedule each season (late March and late October).
 
 ```sh
 cd tools
@@ -58,11 +64,14 @@ Cloudflare Pages, connected to this repository: every push to `main` runs `build
 
 ## Layout
 
+How it fits together, protocols and trade-offs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ```
 index.html            page shell
 css/skywave.css       ink, paper and phosphor
 js/sky.js             sun position, terminator, great circles, propagation rules of thumb
 js/audio.js           Ether (static synth) and Player (CORS → plain fallback, hls.js on demand)
+js/sdr.js             live shortwave: UberSDR client (WSS + Opus, WebCodecs or WASM) and receiver ranking
 js/app.js             map, dial, Broadcast / Shortwave / Logbook
 functions/api/kiwi.js Cloudflare Pages Function
 build.sh              Pages build step
@@ -73,7 +82,8 @@ tools/                data builder
 
 - Station directory: [Radio Browser](https://www.radio-browser.info), a free community database.
 - Shortwave schedule and transmitter sites: [EiBi](http://www.eibispace.de).
-- Receivers: the [KiwiSDR public list](http://kiwisdr.com/public/) via rx.linkfanel.net, and the [University of Twente WebSDR](http://websdr.ewi.utwente.nl:8901/). Please be a good guest: receivers have a few listener slots each.
+- Live receivers: [UberSDR](https://ubersdr.org) ([ka9q_ubersdr](https://github.com/madpsy/ka9q_ubersdr)) and its [instance directory](https://instances.ubersdr.org/). Skywave connects only when you press play and disconnects when you stop.
+- More receivers: the [KiwiSDR public list](http://kiwisdr.com/public/) via rx.linkfanel.net, and the [University of Twente WebSDR](http://websdr.ewi.utwente.nl:8901/). Please be a good guest: these receivers run on volunteers' bandwidth.
 - Map: [Natural Earth](https://www.naturalearthdata.com) via world-atlas. Flags on Windows: Twemoji (CC-BY 4.0).
 - Type: Fraunces, Inter, IBM Plex Mono.
 
