@@ -1,7 +1,7 @@
 name: Refresh schedule & receivers
 
-# Rebuilds data/ every Monday (new EiBi season files appear in late March and late October)
-# and redeploys to Cloudflare Pages when the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are set.
+# Rebuilds data/ every Monday (new EiBi season files appear in late March and late October).
+# Cloudflare Pages is connected to this repo, so the data commit deploys the site by itself.
 on:
   schedule:
     - cron: '17 4 * * 1'
@@ -13,8 +13,6 @@ permissions:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    env:
-      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,11 +30,3 @@ jobs:
           git add data
           git diff --cached --quiet || git commit -m "data: refresh EiBi schedule and KiwiSDR snapshot"
           git push
-      - name: Deploy to Cloudflare Pages
-        if: ${{ env.CF_TOKEN != '' }}
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          rm -rf dist && mkdir dist && cp -r index.html css js data _headers dist/
-          npx wrangler@4 pages deploy dist --project-name skywave --branch main --commit-dirty=true

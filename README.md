@@ -2,7 +2,7 @@
 
 Listen to radio from every country, and to **real shortwave** through public software-defined receivers around the world — on a live map that shows where the sun has set.
 
-**▶ [skywave-7do.pages.dev](https://skywave-7do.pages.dev)**
+**▶ [radio.givewgun.com](https://radio.givewgun.com)**
 
 ![Skywave in shortwave mode: world map with the greyline, transmitters on air, a signal path from Kashgar to Europe, and the tuning dial on the 31 m band](docs/screenshot.jpg)
 
@@ -50,16 +50,11 @@ npm install
 node build-data.mjs        # or: node build-data.mjs a27
 ```
 
-A GitHub Action (`.github/workflows/refresh-data.yml`) rebuilds `data/` every Monday and commits any change. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets to have it redeploy as well.
+A GitHub Action (`.github/workflows/refresh-data.yml`) rebuilds `data/` every Monday and commits any change; the push redeploys the site.
 
 ## Hosting
 
-Hosted on Cloudflare Pages. `functions/api/kiwi.js` relays the live KiwiSDR list (published on a plain-http host) as cached JSON so the HTTPS site stays current.
-
-```sh
-mkdir dist && cp -r index.html css js data _headers dist/
-npx wrangler pages deploy dist --project-name skywave
-```
+Cloudflare Pages, connected to this repository: every push to  runs  (copies the site into ) and deploys.  relays the live KiwiSDR list (published on a plain-http host) as cached JSON so the HTTPS site stays current.
 
 ## Layout
 
@@ -70,6 +65,7 @@ js/sky.js             sun position, terminator, great circles, propagation rules
 js/audio.js           Ether (static synth) and Player (CORS → plain fallback, hls.js on demand)
 js/app.js             map, dial, Broadcast / Shortwave / Logbook
 functions/api/kiwi.js Cloudflare Pages Function
+build.sh              Pages build step
 tools/                data builder
 ```
 
