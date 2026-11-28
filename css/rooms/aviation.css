@@ -73,7 +73,7 @@
 }
 .hf-pt.volmet { stroke: var(--amber); fill: rgba(255, 181, 71, 0.18); }
 .hf-pt.sel, .hf-pt:hover { fill: var(--amber); stroke: #fff4d2; filter: url(#glow); }
-.map-label.hf-lbl { fill: var(--cyan); font-size: 11px; }
+.map-label.hf-lbl { fill: var(--cyan); }
 
 .legend .av-leg-apt {
   background: transparent;

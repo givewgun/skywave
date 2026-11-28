@@ -1,6 +1,6 @@
 # Plan: pluggable rooms + Aviation room
 
-Status: draft for review. Owner: Claude (lead), Gemini (partner).
+Status: delivered (branch `aviation`, merged to main). Owner: Claude (lead), Gemini (partner).
 
 ## Goals
 1. Skywave becomes a set of **rooms** (Broadcast, Shortwave, Logbook, Aviation, later Space…) plugged into a small **core**. Adding a room = one new folder, one `<script>` line, no edits to other rooms.

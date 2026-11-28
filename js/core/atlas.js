@@ -211,16 +211,18 @@
     $('#sun-layer').innerHTML = `<g class="sun-g" data-x="${sx}" data-y="${sy}">${rays}<circle class="sun" cx="${sx}" cy="${sy}" r="3"/></g>`;
     scaleMarkers();
   }
+  /** A circle with a constant on-screen radius (CSS px); scaleMarkers keeps it that size. */
+  function dotEl(cls, lat, lon, rpx) { const c = svg('circle', { class: cls, cx: px(lon).toFixed(3), cy: py(lat).toFixed(3) }, { rpx }); scaleOne(c); return c; }
   function drawHome(home) {
     const g = $('#pin-layer'); $$('.home, .home-ring', g).forEach((n) => n.remove());
-    g.appendChild(circle('home-ring', home.lat, home.lon, 7));
-    g.appendChild(circle('home', home.lat, home.lon, 2.6));
+    g.appendChild(dotEl('home-ring', home.lat, home.lon, 11));
+    g.appendChild(dotEl('home', home.lat, home.lon, 4));
   }
   /** The "now playing" pin. pin(null) clears it. */
   function pin(lat, lon) {
     const g = $('#pin-layer'); $$('.pin, .pin-core, .ping', g).forEach((n) => n.remove());
     if (lat == null || lon == null) return;
-    g.appendChild(circle('ping', lat, lon, 5)); g.appendChild(circle('pin', lat, lon, 5)); g.appendChild(circle('pin-core', lat, lon, 1.8));
+    g.appendChild(dotEl('ping', lat, lon, 9)); g.appendChild(dotEl('pin', lat, lon, 9)); g.appendChild(dotEl('pin-core', lat, lon, 3));
   }
   function legend(html) { $('#legend').innerHTML = html || '<span><i style="background:var(--cyan)"></i>you</span><span><i class="grey"></i>greyline</span>'; }
 
