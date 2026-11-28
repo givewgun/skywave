@@ -62,6 +62,7 @@
       $$('#panel > .view').forEach((v) => (v.hidden = v.dataset.view !== id));
       S.atlas.setMaxZoom(room.maxZoom || 10);
       S.atlas.legend(room.legend ? room.legend(ctx) : '');
+      if (!Object.keys(params).length) R.setHash({}); // don't keep the previous room's link
       call(room, 'enter', params);
       bus.emit('room', id);
     },
@@ -76,15 +77,15 @@
     resume() {
       const r = R.active();
       if (r && r.resume && r.resume(ctx) !== false) return;
-      const last = S.player.now; if (last) R.play(last);
+      const last = S.player.now; if (last) R.play(last, { switchRoom: false });
     },
     drift() { const r = R.active(); if (r && r.drift) r.drift(ctx); },
     current() { const r = R.active(); return r && r.current ? r.current(ctx) : null; },
     /** Play a logbook/alarm entry through the room that owns it. */
-    play(entry) {
+    play(entry, { switchRoom = true } = {}) {
       entry = S.logbook.normalize(entry); if (!entry) return;
       const room = byId.get(entry.room); if (!room || !room.playable) return;
-      if (activeId !== room.id) R.open(room.id);
+      if (switchRoom && activeId !== room.id) R.open(room.id);
       return room.playable.play(entry.item, ctx);
     },
     describe(entry) {

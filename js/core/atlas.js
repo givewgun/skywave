@@ -149,7 +149,7 @@
     const halfW = ((e - w) / 2) * 60 * Math.cos(c.lat * Math.PI / 180), halfH = ((n - s) / 2) * 60;
     return { center: c, bounds: { n, s, w, e }, zoom: W / vb.w, radiusNm: Math.hypot(halfW, halfH), degWide: e - w };
   }
-  function setMaxZoom(z) { maxZoom = z || 10; if (vb.w < W / maxZoom) setView(vb.x, vb.y, W / maxZoom); }
+  function setMaxZoom(z) { maxZoom = z || 10; if (vb.w < W / maxZoom) { cancelAnimationFrame(flyAnim); zoomAt(vb.w / (W / maxZoom)); } }
   function svgPoint(evt) {
     const r = map.getBoundingClientRect();
     const s = Math.min(r.width / vb.w, r.height / vb.h);
@@ -268,7 +268,7 @@
       if (down) {
         const dx = e.clientX - down.x, dy = e.clientY - down.y;
         if (Math.hypot(dx, dy) > 4) { moved = true; map.classList.add('dragging'); }
-        if (moved) { const s = screenScale(); setView(down.vx - dx / s, down.vy - dy / s, vb.w); }
+        if (moved) { cancelAnimationFrame(flyAnim); const s = screenScale(); setView(down.vx - dx / s, down.vy - dy / s, vb.w); }
         return;
       }
       hover(e);
@@ -276,7 +276,7 @@
     map.addEventListener('pointerup', (e) => { map.classList.remove('dragging'); if (down && !moved) click(e); down = null; });
     map.addEventListener('pointerleave', () => { $('#map-tip').hidden = true; });
     map.addEventListener('pointercancel', () => { down = null; map.classList.remove('dragging'); });
-    map.addEventListener('wheel', (e) => { e.preventDefault(); const p = svgPoint(e); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, p.x, p.y); }, { passive: false });
+    map.addEventListener('wheel', (e) => { e.preventDefault(); cancelAnimationFrame(flyAnim); const p = svgPoint(e); zoomAt(e.deltaY < 0 ? 1.25 : 0.8, p.x, p.y); }, { passive: false });
     $('#zoom-in').onclick = () => zoomAt(1.5);
     $('#zoom-out').onclick = () => zoomAt(1 / 1.5);
     $('#zoom-reset').onclick = () => setView(0, 0, W);

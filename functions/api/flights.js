@@ -170,6 +170,7 @@ async function fetchUpstream(upstream, latQ, lonQ, distQ) {
     signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
   if (!res.ok) {
+    await res.body?.cancel().catch(() => {}); // free the connection before failing over
     throw new Error(`${upstream.name} HTTP ${res.status}`);
   }
   const data = await res.json();

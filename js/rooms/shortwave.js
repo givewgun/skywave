@@ -110,8 +110,10 @@
     $(`#sw-list [data-sw="${b.id}"]`, el)?.classList.add('active');
     S.player.np({ freq: fmtKhz(b.khz), name: b.station, meta: `${langName(b.lng)} → ${targetLabel(b.target)} · from ${b.site || ituName(b.txc)} · pick a receiver to listen` });
     if (S.player.live && fromDial && !fromScan) S.player.retarget(entryOf(b), b.khz, liveMode(b));
-    renderDetail(b); S.player.updateFav();
+    S.player.updateFav();
     if (S.player.live && !fromDial && !fromScan && !isLive(b)) listen(b); // picked from the list: best receiver for its target
+    if (!isActive()) return; // e.g. a scan stepping while you browse another room
+    renderDetail(b);
     if (!fromDial) S.dial.goto('k' + b.khz);
     if (!fromScan) flyToBroadcast(b);
     S.rooms.setHash({ sw: b.khz });
@@ -279,16 +281,18 @@
       .map((b) => ({ khz: b.khz, mode: liveMode(b), entry: entryOf(b), b, onStep: () => selectBroadcast(b, { fromDial: true, fromScan: true }) }));
   }
   function toggleScan() {
-    if (S.scan.on) { S.scan.stop(true); return; }
+    if (S.scan.on && S.scan.opts && S.scan.opts.owner === 'shortwave') { S.scan.stop(true); return; }
     const items = scanItems();
     const start = st.sel ? Math.max(0, items.findIndex((it) => it.khz > st.sel.khz)) : 0;
     S.scan.start({
-      items, startIndex: start, label: 'stations',
+      items, startIndex: start, label: 'stations', owner: 'shortwave',
+      forcePickRx: !!(S.player.now && S.player.now.room !== 'shortwave'),
       pickRx: (it) => { const rx = SDR.Receivers.rank(it.khz, home())[0]; if (rx) { st.rx = rx; st.rxPinned = true; } return rx; },
       onHold: (it) => flyToBroadcast(it.b),
     });
   }
-  bus.on('scan:state', (on) => {
+  bus.on('scan:state', (raw) => {
+    const on = raw && S.scan.opts && S.scan.opts.owner === 'shortwave';
     const btn = el && $('#sw-scan', el); if (!btn) return;
     btn.classList.toggle('on', on && isActive());
     btn.innerHTML = on && isActive() ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Stop scan' : '◎&nbsp; Scan';

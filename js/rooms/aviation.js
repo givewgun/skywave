@@ -31,6 +31,7 @@
     q: '',
     enteredOnce: false,
     dataReady: false,
+    dataAttempted: false,
     dataPromise: null,
     airports: [],          // parsed from window.AIRPORTS
     airportsByIdent: new Map(),
@@ -55,16 +56,17 @@
     selAirport: null,      // ident
     selHf: null,           // { famId, khz }
     lastHf: null,          // { famId, khz }
-    scanningFamId: null,
   };
 
   let el = null;
   let pollTimer = 0;
   let viewTimer = 0;
+  let followRedrawTimer = 0;
   let inFlight = null;
-  let followGuardUntil = 0;
+  let enterReq = 0;
 
   const isActive = () => !!(S.rooms.active() && S.rooms.active().id === 'aviation');
+  const scanningFamId = () => (S.scan.on && S.scan.opts && S.scan.opts.owner === 'aviation' ? S.scan.opts.tag : null);
   const homePt = () => [S.sky.home.lat, S.sky.home.lon];
   const nmBetween = (a, b) => window.Sky.distance(a, b) / 1.852;
 
@@ -107,9 +109,14 @@
         window.AIRPORTS ? Promise.resolve() : S.util.loadScript('data/airports.js'),
         window.AVIATION_HF ? Promise.resolve() : S.util.loadScript('data/aviation-hf.js'),
       ]).then(() => {
-        parseAirports();
-        parseHf();
-        st.dataReady = true;
+        if (window.AIRPORTS) parseAirports();
+        if (window.AVIATION_HF) parseHf();
+        st.dataAttempted = true;
+        if (window.AIRPORTS && window.AVIATION_HF) {
+          st.dataReady = true;
+        } else {
+          st.dataPromise = null; // allow retry on next enter/play
+        }
       });
     }
     return st.dataPromise;
@@ -173,6 +180,7 @@
   function clearPollTimers() {
     clearTimeout(pollTimer); pollTimer = 0;
     clearTimeout(viewTimer); viewTimer = 0;
+    clearTimeout(followRedrawTimer); followRedrawTimer = 0;
     if (inFlight) { inFlight.abort(); inFlight = null; }
   }
 
@@ -321,6 +329,14 @@
     if (!ac || !isActive()) return;
     const v = S.atlas.view();
     S.atlas.lookAt(ac.lat, ac.lon, Math.min(v.degWide, 4.5), true, { silent: true }); // our own move: no re-poll
+    clearTimeout(followRedrawTimer);
+    followRedrawTimer = setTimeout(() => {
+      followRedrawTimer = 0;
+      if (!isActive()) return;
+      drawAirports();
+      if (st.tab === 'flights') { renderFlights(); updateSub(); }
+      else if (st.tab === 'airports') renderAirports();
+    }, 750);
   }
 
   // ---------------------------------------------------------------- map drawing
@@ -393,7 +409,7 @@
       if (!Array.isArray(fam.center) || fam.center.length < 2) continue;
       const isCur = st.selHf && st.selHf.famId === fam.id;
       const cls = `hf-pt ${fam.kind}${isCur ? ' sel' : ''}`;
-      L.circle(cls, fam.center[0], fam.center[1], isCur ? 4.2 : 3, { fam: fam.id });
+      L.dot(cls, fam.center[0], fam.center[1], isCur ? 7 : 5, { fam: fam.id });
       L.text(fam.center[0], fam.center[1], shortFamLabel(fam), 'map-label hf-lbl', { dy: '-1em', fs: 11 });
     }
   }
@@ -460,7 +476,13 @@
       S.player.stop();
       return Promise.resolve(false);
     }
-    S.scan.stop();
+    const sameLiveFam =
+      fromDial &&
+      S.player.live &&
+      S.player.now &&
+      S.player.now.room === 'aviation' &&
+      st.lastHf &&
+      st.lastHf.famId === fam.id;
     st.selHf = { famId: fam.id, khz };
     st.lastHf = { famId: fam.id, khz };
     if (isActive()) {
@@ -470,6 +492,10 @@
       highlightHf();
     }
     S.player.updateFav();
+    if (sameLiveFam) {
+      S.player.retarget(entry, khz, 'usb');
+      return Promise.resolve(true);
+    }
     return S.player.playLive(entry, {
       khz,
       mode: 'usb',
@@ -481,13 +507,14 @@
 
   function toggleScanFamily(fam) {
     if (!fam) return;
-    if (S.scan.on && st.scanningFamId === fam.id) {
+    if (scanningFamId() === fam.id) {
       S.scan.stop(true);
       return;
     }
-    // Another region live? Make the scan pick a receiver near this family's ocean (forcePickRx below).
-    const otherRegion = S.player.live && (!st.lastHf || st.lastHf.famId !== fam.id);
-    st.scanningFamId = fam.id;
+    // Another room or ocean live? Make the scan pick a receiver near this family's ocean.
+    const otherRegion =
+      S.player.live &&
+      (!S.player.now || S.player.now.room !== 'aviation' || !st.lastHf || st.lastHf.famId !== fam.id);
     const items = fam.freqs_khz.map((k) => ({
       khz: k,
       mode: 'usb',
@@ -504,6 +531,8 @@
       },
     }));
     S.scan.start({
+      owner: 'aviation',
+      tag: fam.id,
       items,
       pickRx: (it) => (window.SkySDR ? window.SkySDR.Receivers.rank(it.khz, fam.center)[0] : null),
       label: fam.name + ' frequencies',
@@ -517,7 +546,7 @@
   }
 
   function scanShortcut() {
-    if (S.scan.on) { S.scan.stop(true); return; }
+    if (scanningFamId()) { S.scan.stop(true); return; }
     if (!st.hfFamilies.length) return;
     if (st.tab !== 'hf') setTab('hf');
     const fam =
@@ -754,7 +783,7 @@
     const body = $('#av-body', el);
     if (!body) return;
     if (!st.airports.length) {
-      body.innerHTML = st.dataReady
+      body.innerHTML = st.dataAttempted
         ? '<div class="empty">Airport data unavailable.</div>'
         : '<div class="empty">Loading airports…</div>';
       return;
@@ -811,7 +840,7 @@
     const body = $('#av-body', el);
     if (!body) return;
     if (!st.hfFamilies.length) {
-      body.innerHTML = st.dataReady
+      body.innerHTML = st.dataAttempted
         ? '<div class="empty">HF aviation data unavailable.</div>'
         : '<div class="empty">Loading HF aviation frequencies…</div>';
       return;
@@ -829,8 +858,9 @@
       return;
     }
 
+    const curScan = scanningFamId();
     const cards = fams.map((fam) => {
-      const scanning = S.scan.on && st.scanningFamId === fam.id;
+      const scanning = curScan === fam.id;
       const kindLabel = fam.kind === 'volmet' ? 'VOLMET broadcast' : 'MWARA voice';
       const chipsHtml = fam.freqs_khz.map((khz) => {
         const entryId = `av:${fam.id}:${khz}`;
@@ -875,8 +905,9 @@
 
   function updateScanButtons() {
     if (!el || st.tab !== 'hf') return;
+    const cur = scanningFamId();
     $$('[data-scan-fam]', el).forEach((btn) => {
-      const on = S.scan.on && st.scanningFamId === btn.dataset.scanFam;
+      const on = cur === btn.dataset.scanFam;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-pressed', String(on));
       btn.innerHTML = on ? '<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>Stop scan' : '◎ Scan family';
@@ -1012,10 +1043,7 @@
 
     bus.on('player:now', () => { if (isActive()) highlightHf(); });
     bus.on('player:state', () => { if (isActive()) highlightHf(); });
-    bus.on('scan:state', (on) => {
-      if (!on) st.scanningFamId = null;
-      if (isActive()) updateScanButtons();
-    });
+    bus.on('scan:state', () => { if (isActive()) updateScanButtons(); });
 
     document.addEventListener('visibilitychange', () => {
       if (!isActive() || IS_FILE) return;
@@ -1028,14 +1056,20 @@
   }
 
   // ---------------------------------------------------------------- routing & lifecycle
+  /** Returns { movedMap } so enter() knows whether a fly-to animation is already underway. */
   function applyRoute(params = {}) {
     if (params.hf) {
       const khz = Number(params.hf);
       setTab('hf');
       const fam = st.hfFamilies.find((f) => f.freqs_khz.includes(khz));
+      let movedMap = false;
       if (fam) {
         st.selHf = { famId: fam.id, khz };
         st.lastHf = { famId: fam.id, khz };
+        if (Array.isArray(fam.center) && fam.center.length >= 2) {
+          S.atlas.lookAt(fam.center[0], fam.center[1], 40);
+          movedMap = true;
+        }
         drawHfLayer();
         syncDial();
         highlightHf();
@@ -1046,31 +1080,35 @@
         const card = $(`[data-fam-card="${CSS.escape(fam.id)}"]`, el);
         if (card) card.scrollIntoView({ block: 'nearest' });
       }
-      return true;
+      return { movedMap };
     }
     if (params.a) {
       const key = String(params.a).toUpperCase();
       const apt = st.airportsByIcao.get(key) || st.airportsByIdent.get(key);
       setTab('airports');
-      if (apt) selectAirport(apt.ident, { fly: true, updateHash: false });
-      return true;
+      if (apt) {
+        selectAirport(apt.ident, { fly: true, updateHash: false });
+        return { movedMap: true };
+      }
+      return { movedMap: false };
     }
     if (params.f) {
       const hex = String(params.f).toLowerCase();
       setTab('flights');
       if (st.flightsByHex.has(hex)) {
         selectAircraft(hex, { follow: true, updateHash: false });
-      } else {
-        st.pendingHex = hex;
-        st.selHex = hex;
-        renderDetail();
+        return { movedMap: true };
       }
-      return true;
+      st.pendingHex = hex;
+      st.selHex = hex;
+      renderDetail();
+      return { movedMap: false };
     }
-    return false;
+    return { movedMap: false };
   }
 
   async function enter(ctx, params = {}) {
+    const my = ++enterReq;
     ensureLayers();
     renderDetail();
     renderBody();
@@ -1078,14 +1116,14 @@
     syncDial();
 
     await ensureData();
-    if (!isActive()) return;
+    if (my !== enterReq || !isActive()) return;
 
-    const routed = applyRoute(params);
-    let flewOnFirst = false;
+    const { movedMap } = applyRoute(params);
+    let flew = movedMap;
     if (!st.enteredOnce) {
       st.enteredOnce = true;
-      if (!routed) {
-        flewOnFirst = true;
+      if (!movedMap) {
+        flew = true;
         const hub = findNearestLargeAirport(homePt());
         if (hub) S.atlas.lookAt(hub.lat, hub.lon, 4);
         else S.atlas.lookAt(S.sky.home.lat, S.sky.home.lon, 4);
@@ -1104,12 +1142,21 @@
 
     if (!IS_FILE) {
       clearTimeout(viewTimer);
-      viewTimer = setTimeout(() => { fetchFlights(); }, flewOnFirst ? 900 : 250);
+      viewTimer = setTimeout(() => { fetchFlights(); }, flew ? 900 : 250);
     }
   }
 
   function leave() {
+    enterReq++;
     clearPollTimers();
+    st.flights = [];
+    st.flightsByHex.clear();
+    st.flightsAt = 0;
+    st.flightsErr = '';
+    st.tooWide = false;
+    st.trails.clear();
+    st.selHex = null;
+    st.pendingHex = null;
     S.dial.set([], []);
   }
 
@@ -1123,7 +1170,8 @@
     enter(ctx, params) { enter(ctx, params); },
     leave() { leave(); },
     route(ctx, params) {
-      ensureData().then(() => { if (isActive()) applyRoute(params); });
+      const my = enterReq;
+      ensureData().then(() => { if (my === enterReq && isActive()) applyRoute(params); });
     },
     onCountryClick() { /* stay in Aviation when clicking map land */ },
     countryTip(cc, name) { return `<b>${esc(flagOf(cc))} ${esc(name)}</b>`; },

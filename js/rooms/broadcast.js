@@ -63,8 +63,8 @@
       const list = await RB.get(stationQuery({ countrycode: cc, order: st.filter, reverse: 'true', limit: '400' }));
       if (req !== countryReq) return;
       st.stations = dedupe(list.map(normStation));
-    } catch (e) { if (req !== countryReq) return; st.stations = []; toast('Could not reach the station directory.'); }
-    render();
+    } catch (e) { if (req !== countryReq) return; st.stations = []; if (isActive()) toast('Could not reach the station directory.'); }
+    if (isActive()) render();
   }
   function goWorld() { Object.assign(st, { country: null, search: null, query: '' }); $('#bc-search', el).value = ''; S.atlas.selectCountry(''); S.atlas.reset(); S.rooms.setHash({}); render(); }
   function visible() {
@@ -154,7 +154,7 @@
     window.SkyAudio.Ether.tune(0.7, 1800);
     try {
       const [raw] = await RB.get(stationQuery({ countrycode: cc, order: 'random', limit: '1', ...(SECURE ? { is_https: 'true' } : {}) }));
-      if (req !== driftReq) return;
+      if (req !== driftReq || !isActive()) return;
       if (!raw) { if (tries < 5) return drift(tries + 1); window.SkyAudio.Ether.settle(); return toast('The ether is quiet — try again.'); }
       const s = normStation(raw);
       const night = dark.some(([x]) => x === cc);
@@ -219,7 +219,7 @@
     if (params.s) {
       try {
         const [raw] = await RB.get('stations/byuuid/' + encodeURIComponent(params.s));
-        if (raw) {
+        if (raw && isActive()) {
           const s = normStation(raw); st.current = s;
           if (!st.country) openCountry(s.cc, { quiet: true });
           S.player.np({ freq: '', name: s.name, meta: 'Press play to listen.' });
@@ -234,7 +234,7 @@
     id: 'broadcast', label: 'Broadcast', order: 10,
     panel(view, c) { ctx = c; panel(view); },
     enter(c, params) { S.atlas.tintCountries(st.counts); S.atlas.selectCountry(st.country || ''); render(); route(params); },
-    leave() { S.atlas.tintCountries(new Map()); S.atlas.selectCountry(''); },
+    leave() { countryReq++; driftReq++; S.atlas.tintCountries(new Map()); S.atlas.selectCountry(''); },
     route(c, params) { route(params); },
     legend: () => '<span><i style="background:color-mix(in srgb,#182033,#ffb547 40%)"></i>more stations</span><span><i style="background:var(--cyan)"></i>you</span><span><i class="grey"></i>greyline</span>',
     search: () => $('#bc-search', el),

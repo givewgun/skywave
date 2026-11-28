@@ -8,6 +8,7 @@
        pickRx: (item) => rx,                           // receiver to use if nothing is live yet
        startIndex, label,                              // label: what we're scanning, for the toast
        forcePickRx: false,                             // true: use pickRx even if a receiver is already live
+       owner: 'shortwave', tag,                        // who started it (rooms read scan.opts.owner/.tag for their UI)
        probeMs: 2800, dwellMs: 15000, minSnr: 6, fadeSnr: 3,
        onHold(item, snr) {},                           // a station came through
      })
@@ -47,7 +48,7 @@
       const rx = opts.pickRx && opts.pickRx(first);
       if (!rx) { Scan.stop(); toast('No live receiver is free right now.'); return; }
       if (first.onStep) first.onStep();
-      const ok = await S.player.playLive(first.entry, { khz: first.khz, mode: first.mode, bw: first.bw, rx, pinned: true });
+      const ok = await S.player.playLive(first.entry, { khz: first.khz, mode: first.mode, bw: first.bw, rx, pinned: true, fromScan: true });
       if (my !== Scan.req) return;
       if (!ok) { Scan.stop(); return; }
     }

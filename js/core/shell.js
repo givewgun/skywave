@@ -94,10 +94,12 @@
   const notify = () => changeFns.forEach((f) => { try { f(); } catch (e) { /* listener's problem */ } });
   bus.on('player:state', notify); bus.on('player:now', notify); bus.on('logbook', notify);
   const kindOf = (e) => (e.room === 'shortwave' ? 'sw' : e.room === 'broadcast' ? 'bc' : e.room);
+  const stable = (e) => ({ room: e.room, id: e.id, title: e.title, sub: e.sub, item: e.item });
+  const titleOf = (e) => (e.item && e.item.khz ? `${S.util.fmtKhz(e.item.khz)} · ${e.title}` : e.title);
   S.api = {
     isPlaying: () => S.player.status !== 'idle',
-    current() { const e = S.player.now; return e && S.player.status !== 'idle' ? { kind: kindOf(e), title: e.title, item: e } : null; },
-    favourites: () => S.logbook.choices().map((e) => ({ kind: kindOf(e), title: (e.recent ? 'Recently: ' : '') + e.title, item: e })),
+    current() { const e = S.player.now; return e && S.player.status !== 'idle' ? { kind: kindOf(e), title: titleOf(e), item: stable(e) } : null; },
+    favourites: () => S.logbook.choices().map((e) => ({ kind: kindOf(e), title: (e.recent ? 'Recently: ' : '') + titleOf(e), item: stable(e) })),
     play: (item) => { Ether.init(); return S.rooms.play(item); },
     fadeOutAndStop: (seconds = 30) => S.player.fadeOutAndStop(seconds),
     toast: (html, ms) => toast(html, ms),

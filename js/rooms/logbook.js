@@ -53,5 +53,6 @@
       bus.on('logbook', () => { if (isActive()) render(); });
     },
     enter() { render(); S.dial.set([], []); },
+    drift() { S.rooms.open('broadcast'); S.rooms.drift(); },
   });
 })();

@@ -109,8 +109,9 @@
 
   /** Listen to a frequency through a live receiver. Unless `pinned`, compares the top three
       `choices()` by measured signal first. Resolves true when audio flows. */
-  P.playLive = async function (entry, { khz, mode = 'am', bw = null, rx = null, choices = null, pinned = false } = {}) {
+  P.playLive = async function (entry, { khz, mode = 'am', bw = null, rx = null, choices = null, pinned = false, fromScan = false } = {}) {
     const my = ++req;
+    if (!fromScan && S.scan) S.scan.stop();
     if (Drawer.open) Drawer.close();
     Ether.init(); clearTimeout(logT);
     const cands = choices ? choices() : [];
@@ -289,7 +290,7 @@
     $('#ether').oninput = (e) => { Ether.init(); Ether.setBed(+e.target.value); store.set('ether', +e.target.value); };
     $('#vintage').onchange = (e) => { Stream.setVintage(e.target.checked); if (e.target.checked && Stream.el && !Stream.routed) toast('This stream blocks audio processing — Vintage applies to CORS-friendly stations.'); };
     Drawer.wire();
-    bus.on('room', updateFav); bus.on('logbook', updateFav);
+    bus.on('room', updateFav); bus.on('logbook', updateFav); bus.on('player:state', updateFav);
     scopeLoop();
   };
 

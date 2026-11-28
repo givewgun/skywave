@@ -84,8 +84,8 @@
     scan() {
       const n = this.nearest(); if (!n) return;
       const dist = n.d;
-      if (this.segs.length && S.player && S.player.live) {
-        const k = this.khzAt();
+      if (S.player && S.player.live) {
+        const k = this.segs.length ? this.khzAt() : null; // real retune only on a frequency scale
         if (k) S.player.retune(k);
       } else {
         const beat = this.segs.length ? (dist / (n.it.scale || 1)) * 1000 : dist * 45;
