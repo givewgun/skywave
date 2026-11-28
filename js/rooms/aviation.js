@@ -343,8 +343,7 @@
       if (a.lat < s - padLat || a.lat > n + padLat || a.lon < w - padLon || a.lon > e + padLon) continue;
       const isSel = st.selAirport === a.ident;
       const cls = `apt apt-${a.size}${isSel ? ' sel' : ''}`;
-      const r = a.size === 'L' ? 2.6 : 1.7;
-      L.circle(cls, a.lat, a.lon, isSel ? r * 1.35 : r, { ident: a.ident });
+      L.dot(cls, a.lat, a.lon, (a.size === 'L' ? 5 : 3.5) * (isSel ? 1.35 : 1), { ident: a.ident });
     }
   }
 
@@ -375,12 +374,12 @@
     const L = S.atlas.layer('aviation:sel').clear();
     if (st.selHex && st.flightsByHex.has(st.selHex)) {
       const ac = st.flightsByHex.get(st.selHex);
-      L.circle('av-sel-ring', ac.lat, ac.lon, 5.5);
+      L.dot('av-sel-ring', ac.lat, ac.lon, 16);
       const lbl = `${callsignOf(ac)} · ${fmtAlt(ac.alt)}`;
       L.text(ac.lat, ac.lon, lbl, 'map-label av-sel-lbl', { dy: '-1.35em', fs: 12 });
     } else if (st.selAirport && st.airportsByIdent.has(st.selAirport.toUpperCase())) {
       const apt = st.airportsByIdent.get(st.selAirport.toUpperCase());
-      L.circle('av-sel-ring apt-ring', apt.lat, apt.lon, 5);
+      L.dot('av-sel-ring apt-ring', apt.lat, apt.lon, 12);
       const code = apt.iata ? `${apt.icao}/${apt.iata}` : apt.icao;
       L.text(apt.lat, apt.lon, code, 'map-label av-sel-lbl', { dy: '-1.2em', fs: 12 });
     }

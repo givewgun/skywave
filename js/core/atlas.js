@@ -7,6 +7,7 @@
      L.text(lat, lon, 'Okeechobee', 'map-label tx') // constant on-screen size (data-fs, CSS px)
      L.path([[lat,lon], …], 'arc')                  // splits at the antimeridian
      L.glyph(lat, lon, PATH_D, deg, 16, 'plane')     // constant-size rotated marker (24-unit path)
+     L.dot('apt', lat, lon, 4, { ident })            // circle with a constant on-screen radius (CSS px)
      atlas.on('click', 'plane', (el) => …, 'aviation')   // handlers are active only while their room is
      atlas.on('hover', 'plane', (el) => '<b>html</b>', 'aviation')
 
@@ -62,6 +63,7 @@
     if (!map) return;
     const k = zoomK(), s = screenScale();
     $$('[data-r]', map).forEach((c) => c.setAttribute('r', (+c.dataset.r * Math.max(k, 0.18)).toFixed(2)));
+    $$('[data-rpx]', map).forEach((c) => c.setAttribute('r', (+c.dataset.rpx / s).toFixed(3)));
     $$('[data-fs]', map).forEach((t) => { const fs = +t.dataset.fs / s; t.setAttribute('font-size', fs.toFixed(2)); t.setAttribute('stroke-width', (fs * 0.28).toFixed(2)); });
     $$('[data-gs]', map).forEach((g) => g.setAttribute('transform', `translate(${g.dataset.gx} ${g.dataset.gy}) rotate(${g.dataset.gr}) scale(${(+g.dataset.gs / 24 / s).toFixed(4)})`));
     $$('.sun-g', map).forEach((g) => g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${Math.max(k, 0.25)}) translate(${-g.dataset.x} ${-g.dataset.y})`));
@@ -77,6 +79,7 @@
       clear() { g.innerHTML = ''; return L; },
       add(node) { g.appendChild(node); return node; },
       circle(cls, lat, lon, r, data) { return L.add(circle(cls, lat, lon, r, data)); },
+      dot(cls, lat, lon, rpx, data = {}) { const c = L.add(svg('circle', { class: cls, cx: px(lon).toFixed(3), cy: py(lat).toFixed(3) }, { rpx, ...data })); scaleOne(c); return c; },
       text(lat, lon, str, cls, o) { const t = L.add(text(lat, lon, str, cls, o)); scaleOne(t); return t; },
       path(points, cls) { return L.add(svg('path', { d: pathD(points), class: cls })); },
       glyph(lat, lon, d, deg, size, cls, data) { const n = L.add(glyph(lat, lon, d, deg, size, cls, data)); scaleOne(n); return n; },
@@ -87,6 +90,7 @@
   }
   function scaleOne(n) {
     const s = screenScale();
+    if (n.dataset.rpx) n.setAttribute('r', (+n.dataset.rpx / s).toFixed(3));
     if (n.dataset.fs) { const fs = +n.dataset.fs / s; n.setAttribute('font-size', fs.toFixed(2)); n.setAttribute('stroke-width', (fs * 0.28).toFixed(2)); }
     if (n.dataset.gs) n.setAttribute('transform', `translate(${n.dataset.gx} ${n.dataset.gy}) rotate(${n.dataset.gr}) scale(${(+n.dataset.gs / 24 / s).toFixed(4)})`);
   }
