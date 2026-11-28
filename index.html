@@ -31,11 +31,7 @@
     </div>
   </div>
 
-  <nav class="modes" role="tablist" aria-label="Mode">
-    <button role="tab" data-mode="broadcast" aria-selected="true"><span class="k">1</span>Broadcast</button>
-    <button role="tab" data-mode="shortwave" aria-selected="false"><span class="k">2</span>Shortwave</button>
-    <button role="tab" data-mode="logbook" aria-selected="false"><span class="k">3</span>Logbook</button>
-  </nav>
+  <nav class="modes" role="tablist" aria-label="Rooms"></nav>
 
   <div class="clocks" aria-live="off">
     <div class="clock"><span class="lbl">UTC</span><span id="utc" class="mono">--:--</span></div>
@@ -60,12 +56,9 @@
       <g id="graticule"></g>
       <g id="land"></g>
       <image id="night" x="0" y="0" width="1000" height="394.4" preserveAspectRatio="none"/>
-      <g id="paths"></g>
-      <g id="rx-layer"></g>
-      <g id="tx-layer"></g>
+      <g id="layers"></g>
       <g id="pin-layer"></g>
       <g id="sun-layer"></g>
-      <g id="label-layer"></g>
     </svg>
     <div class="map-tip" id="map-tip" hidden></div>
     <div class="map-tools">
@@ -77,56 +70,7 @@
     <div class="legend" id="legend"></div>
   </section>
 
-  <aside class="panel" id="panel" aria-label="Stations">
-    <!-- Broadcast -->
-    <div class="view" data-view="broadcast">
-      <div class="panel-head">
-        <div class="crumbs" id="bc-crumbs"></div>
-        <div class="search">
-          <input id="bc-search" type="search" placeholder="Search stations, cities, genres…" autocomplete="off" spellcheck="false">
-          <kbd>/</kbd>
-        </div>
-        <div class="chips" id="bc-chips"></div>
-      </div>
-      <div class="list" id="bc-list" tabindex="-1"></div>
-    </div>
-
-    <!-- Shortwave -->
-    <div class="view" data-view="shortwave" hidden>
-      <div class="panel-head">
-        <div class="sw-head">
-          <div>
-            <h2 class="sw-title">On the air now</h2>
-            <p class="sw-sub" id="sw-sub">EiBi schedule</p>
-          </div>
-          <div class="sw-actions">
-            <button class="scan-btn" id="sw-scan" aria-pressed="false" title="Scan the bands through a live receiver near you (S)">◎&nbsp; Scan</button>
-            <label class="toggle"><input type="checkbox" id="sw-utility"> utilities</label>
-          </div>
-        </div>
-        <div id="ribbon" class="ribbon" aria-label="Band activity"></div>
-        <div class="sw-filters">
-          <div class="search">
-            <input id="sw-search" type="search" placeholder="Station, frequency, country…" autocomplete="off" spellcheck="false">
-            <kbd>/</kbd>
-          </div>
-          <select id="sw-lang" aria-label="Language"><option value="">All languages</option></select>
-        </div>
-      </div>
-      <div id="sw-detail" class="sw-detail" hidden></div>
-      <div class="list" id="sw-list" tabindex="-1"></div>
-    </div>
-
-    <!-- Logbook -->
-    <div class="view" data-view="logbook" hidden>
-      <div class="panel-head">
-        <h2 class="sw-title">Logbook</h2>
-        <p class="sw-sub">Favourites and every station you stayed with for more than half a minute. Stored only in this browser.</p>
-        <div class="chips" id="log-chips"></div>
-      </div>
-      <div class="list" id="log-list"></div>
-    </div>
-  </aside>
+  <aside class="panel" id="panel" aria-label="Rooms"></aside>
 </main>
 
 <section class="sdr-drawer" id="sdr-drawer" hidden data-size="normal" aria-label="Receiver page">
@@ -200,18 +144,7 @@
 <dialog id="help-dialog" class="sheet">
   <form method="dialog">
     <h3>Keys</h3>
-    <dl class="keys">
-      <dt>Space</dt><dd>play / stop</dd>
-      <dt>← →</dt><dd>previous / next on the dial</dd>
-      <dt>D</dt><dd>drift to a surprise station</dd>
-      <dt>S</dt><dd>scan the shortwave bands (Shortwave room)</dd>
-      <dt>T</dt><dd>sleep timer &amp; alarm</dd>
-      <dt>F</dt><dd>favourite</dd>
-      <dt>/</dt><dd>search</dd>
-      <dt>1 2 3</dt><dd>Broadcast · Shortwave · Logbook</dd>
-      <dt>+ − 0</dt><dd>zoom the map</dd>
-      <dt>Esc</dt><dd>back / close</dd>
-    </dl>
+    <dl class="keys" id="help-keys"></dl>
     <p class="fine">Station directory: <a href="https://www.radio-browser.info" target="_blank" rel="noopener">Radio Browser</a>. Live receivers: <a href="https://ubersdr.org" target="_blank" rel="noopener">UberSDR</a>. Shortwave schedule: EiBi. Map: Natural Earth. <a href="https://github.com/givewgun/skywave#credits" target="_blank" rel="noopener">All credits and source</a>.</p>
     <div class="row end"><button class="btn ghost" value="close">Close</button></div>
   </form>
@@ -223,7 +156,21 @@
 <script src="js/sky.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/sdr.js"></script>
-<script src="js/app.js"></script>
+<!-- core: shared engine (order matters) -->
+<script src="js/core/util.js"></script>
+<script src="js/core/radiobrowser.js"></script>
+<script src="js/core/atlas.js"></script>
+<script src="js/core/dial.js"></script>
+<script src="js/core/player.js"></script>
+<script src="js/core/scan.js"></script>
+<script src="js/core/logbook.js"></script>
+<script src="js/core/rooms.js"></script>
+<!-- rooms: each registers itself; add a room by adding one line here -->
+<script src="js/rooms/broadcast.js"></script>
+<script src="js/rooms/shortwave.js"></script>
+<script src="js/rooms/logbook.js"></script>
+<!-- boot -->
+<script src="js/core/shell.js"></script>
 <script src="js/timer.js"></script>
 </body>
 </html>

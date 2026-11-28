@@ -134,10 +134,10 @@
     setVolume(v) { this.volume = v; if (this.gain) this.gain.gain.setTargetAtTime(v, ac().currentTime, 0.05); },
 
     /** Connect to a receiver and start streaming khz. Resolves once audio is flowing. */
-    async connect(rx, khz, mode = 'am') {
+    async connect(rx, khz, mode = 'am', bw = null) {
       this.stop(true);
       const my = ++this.token;
-      this.host = rx.host; this.khz = khz; this.mode = mode; this.snr = null;
+      this.host = rx.host; this.khz = khz; this.mode = mode; this.bw = bw; this.snr = null;
       this.setState('connecting', { rx });
       const c = this.chain();
       const sid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
@@ -156,7 +156,7 @@
         }
       }
       // 2. open the stream
-      const [lo, hi] = BW[mode] || BW.am;
+      const [lo, hi] = bw || BW[mode] || BW.am;
       const q = new URLSearchParams({ frequency: String(Math.round(khz * 1000)), mode, bandwidthLow: lo, bandwidthHigh: hi, user_session_id: sid, format: 'opus', version: '4' });
       const ws = new WebSocket(`wss://${rx.host}/ws?${q}`);
       ws.binaryType = 'arraybuffer';
@@ -225,7 +225,7 @@
       const send = () => {
         const p = this.pendingTune; this.pendingTune = null;
         if (p && this.ws && this.ws.readyState === 1) {
-          const [lo, hi] = BW[p.mode] || BW.am;
+          const [lo, hi] = (p.mode === this.mode && this.bw) || BW[p.mode] || BW.am;
           this.ws.send(JSON.stringify({ type: 'tune', frequency: Math.round(p.khz * 1000), mode: p.mode, bandwidthLow: lo, bandwidthHigh: hi }));
         }
         this.tuneT = setTimeout(() => { this.tuneT = 0; if (this.pendingTune) send(); }, 140);
@@ -326,6 +326,30 @@
     },
   };
   if (window.UBER_SNAPSHOT) Receivers.list = Receivers.fromApi(window.UBER_SNAPSHOT.instances || []);
+
+  /** Measure the signal on a few candidate receivers (in parallel) and return the clearest.
+      Results are cached per frequency+mode for 10 minutes; `probed(khz, host)` reads them. */
+  const probeCache = new Map();
+  Receivers.clearest = async function (cands, khz, mode = 'am') {
+    if (cands.length < 2) return cands[0] || null;
+    const key = khz + ':' + mode;
+    let hit = probeCache.get(key);
+    if (!hit || Date.now() - hit.at > 600000 || !cands.every((c) => hit.results.some((r) => r.host === c.host))) {
+      const results = await Promise.all(cands.map((r) => probe(r, khz, mode)));
+      hit = { at: Date.now(), results };
+      probeCache.set(key, hit);
+    }
+    const snr = (h) => { const x = hit.results.find((r) => r.host === h); return x && x.snr != null ? x.snr : -99; };
+    return cands.slice().sort((a, c) => snr(c.host) - snr(a.host))[0];
+  };
+  Receivers.probed = function (khz, host, mode) {
+    for (const [k, v] of probeCache) {
+      if (!k.startsWith(khz + ':') || (mode && k !== khz + ':' + mode) || Date.now() - v.at > 600000) continue;
+      const x = v.results.find((r) => r.host === host); if (x && x.snr != null) return x.snr;
+    }
+    return null;
+  };
+  Receivers.hasProbe = (khz, mode) => { const h = probeCache.get(khz + ':' + mode); return !!h && Date.now() - h.at < 600000; };
 
   window.SkySDR = { Live, Receivers, probe };
 })();
