@@ -242,16 +242,46 @@ body[data-mode='broadcast'] #map .country.has:hover { fill: color-mix(in srgb, #
 .empty { padding: 40px 24px; color: var(--dim); text-align: center; font-family: var(--serif); font-style: italic; font-size: 16px; }
 .empty small { display: block; font: 12px var(--sans); font-style: normal; margin-top: 8px; }
 
-/* ---------- sdr drawer ---------- */
+/* ---------- receiver drawer ----------
+   normal: a resizable panel over the map; min: just the bar (the receiver keeps playing);
+   max: the whole stage above the dock. */
 .sdr-drawer {
-  position: fixed; left: 0; right: var(--panel-w); bottom: var(--dock-h); height: min(58vh, 560px); z-index: 8;
-  background: var(--ink); border-top: 1px solid var(--cyan); box-shadow: 0 -20px 50px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column;
+  --sdr-h: min(46vh, 520px);
+  position: fixed; left: 0; right: var(--panel-w); bottom: var(--dock-h); height: var(--sdr-h); z-index: 8;
+  background: var(--ink); border-top: 1px solid rgba(121, 210, 204, 0.55); box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.55);
+  display: flex; flex-direction: column; transition: height 0.22s ease;
 }
-.sdr-bar { display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); }
-.sdr-title { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 8px var(--rose); animation: blink 1.6s infinite; }
+.sdr-drawer.resizing { transition: none; }
+.sdr-drawer[data-size='max'] { height: calc(100vh - var(--dock-h) - var(--top-h, 64px)); }
+.sdr-drawer[data-size='min'] { height: auto; }
+.sdr-drawer[data-size='min'] .sdr-body { height: 0; flex: none; }
+.sdr-drawer[data-size='min'] .sdr-grip { display: none; }
+.sdr-grip { position: absolute; top: -5px; left: 0; right: 0; height: 10px; cursor: ns-resize; z-index: 1; }
+.sdr-grip::after { content: ''; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: var(--line-2); }
+.sdr-grip:hover::after { background: var(--cyan); }
+.sdr-bar { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--line); background: var(--ink-2); }
+.sdr-head { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 0; display: flex; flex-direction: column; gap: 1px; cursor: pointer; color: var(--paper); }
+.sdr-head b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdr-head small { color: var(--dim); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdr-actions { display: flex; gap: 4px; flex: none; }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line-2); background: none; color: var(--paper-2);
+  display: grid; place-items: center; text-decoration: none;
+}
+.icon-btn:hover { color: var(--cyan); border-color: var(--cyan); }
+.icon-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sdr-drawer[data-size='max'] #sdr-max svg { transform: rotate(180deg); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 8px var(--rose); animation: blink 1.6s infinite; flex: none; }
 @keyframes blink { 50% { opacity: 0.35; } }
-.sdr-drawer iframe { flex: 1; border: 0; width: 100%; background: #000; }
+.sdr-body { flex: 1; min-height: 0; overflow: hidden; }
+.sdr-body iframe { width: 100%; height: 100%; border: 0; background: #000; display: block; }
+
+/* map labels for the selected station */
+.map-label { font-family: var(--sans); font-weight: 600; fill: var(--paper); paint-order: stroke; stroke: rgba(7, 9, 15, 0.92); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+.map-label.tx { fill: var(--amber-2); }
+.map-label.rxl { fill: var(--cyan); }
+.map-label.tg { fill: var(--paper-2); font-style: italic; font-weight: 500; }
+.tx-sel { fill: none; stroke: var(--amber-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 
 /* ---------- dock ---------- */
 .dock {
@@ -439,7 +469,9 @@ dialog .row.end { justify-content: flex-end; margin-bottom: 0; }
   .ctl.wide { padding: 0 11px; }
   .ctl.wide span, #btn-prev, .knobs { display: none; }
 
-  .sdr-drawer { right: 0; bottom: var(--dock-h); height: 62vh; }
+  .sdr-drawer { right: 0; bottom: var(--dock-h); --sdr-h: 58vh; }
+  .sdr-drawer[data-size='max'] { height: calc(100vh - var(--dock-h)); }
+  .sdr-head small { display: none; }
   .toast { bottom: calc(var(--dock-h) + 14px); border-radius: 14px; text-align: center; width: max-content; max-width: calc(100vw - 32px); }
 }
 @media (max-width: 380px) {

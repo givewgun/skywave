@@ -65,6 +65,7 @@
       <g id="tx-layer"></g>
       <g id="pin-layer"></g>
       <g id="sun-layer"></g>
+      <g id="label-layer"></g>
     </svg>
     <div class="map-tip" id="map-tip" hidden></div>
     <div class="map-tools">
@@ -128,14 +129,22 @@
   </aside>
 </main>
 
-<section class="sdr-drawer" id="sdr-drawer" hidden aria-label="Live SDR receiver">
+<section class="sdr-drawer" id="sdr-drawer" hidden data-size="normal" aria-label="Receiver page">
+  <div class="sdr-grip" id="sdr-grip" title="Drag to resize" aria-hidden="true"></div>
   <div class="sdr-bar">
-    <span class="live-dot"></span>
-    <span id="sdr-title" class="sdr-title">Receiver</span>
-    <a id="sdr-pop" class="btn ghost" target="_blank" rel="noopener">Open in tab ↗</a>
-    <button id="sdr-close" class="btn ghost" title="Close receiver">Close ✕</button>
+    <span class="live-dot" aria-hidden="true"></span>
+    <button class="sdr-head" id="sdr-head" title="Show / hide the receiver">
+      <b id="sdr-title">Receiver</b>
+      <small id="sdr-sub">The receiver's own page, tuned for you. Press its start button to hear it — Skywave's player is paused meanwhile.</small>
+    </button>
+    <div class="sdr-actions">
+      <button id="sdr-min" class="icon-btn" title="Minimize — keeps playing" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 17h14"/></svg></button>
+      <button id="sdr-max" class="icon-btn" title="Expand" aria-label="Expand"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <a id="sdr-pop" class="icon-btn" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg></a>
+      <button id="sdr-close" class="icon-btn" title="Close — stops this receiver" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
   </div>
-  <iframe id="sdr-frame" title="Live SDR receiver" allow="autoplay; microphone 'none'" referrerpolicy="no-referrer"></iframe>
+  <div class="sdr-body"><iframe id="sdr-frame" title="Receiver page" allow="autoplay; microphone 'none'" referrerpolicy="no-referrer"></iframe></div>
 </section>
 
 <footer class="dock" aria-label="Receiver">

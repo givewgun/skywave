@@ -177,6 +177,28 @@
     const nw = clamp(vb.w / f, W / 10, W); const k = nw / vb.w;
     setView(cx - (cx - vb.x) * k, cy - (cy - vb.y) * k, nw);
   }
+  /** Animate the map so every point is in view (with room around it). */
+  let flyAnim = 0;
+  function flyTo(points, minW = 150) {
+    const pts = points.filter((p) => p && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (!pts.length) return;
+    const lons = pts.map((p) => p[1]), ys = pts.map((p) => py(p[0]));
+    const wide = Math.max(...lons) - Math.min(...lons) > 200; // would wrap the antimeridian: show the world
+    const x0 = wide ? 0 : px(Math.min(...lons)), x1 = wide ? W : px(Math.max(...lons));
+    const y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const padX = Math.max(28, (x1 - x0) * 0.2), padY = Math.max(22, (y1 - y0) * 0.3);
+    const w = Math.min(W, Math.max(minW, x1 - x0 + 2 * padX, (y1 - y0 + 2 * padY) * W / H));
+    const to = { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - (w * H / W) / 2, w };
+    const from = { ...vb }, t0 = performance.now();
+    const dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700;
+    cancelAnimationFrame(flyAnim);
+    const step = (t) => {
+      const k = dur ? clamp((t - t0) / dur, 0, 1) : 1, e = 1 - Math.pow(1 - k, 3);
+      setView(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, from.w + (to.w - from.w) * e);
+      if (k < 1) flyAnim = requestAnimationFrame(step);
+    };
+    flyAnim = requestAnimationFrame(step);
+  }
   function focusOn(lat, lon, w = 260) { setView(px(lon) - w / 2, py(lat) - (w * H / W) / 2, w); }
   function svgPoint(evt) {
     const r = map.getBoundingClientRect();
@@ -187,6 +209,9 @@
   function scaleMarkers() {
     const k = zoomK();
     $$('[data-r]', map).forEach((c) => c.setAttribute('r', (+c.dataset.r * Math.max(k, 0.18)).toFixed(2)));
+    // Labels keep a constant on-screen size (data-fs is in CSS pixels) whatever the zoom.
+    const r = map.getBoundingClientRect(), s = Math.min(r.width / vb.w, r.height / vb.h) || 1;
+    $$('[data-fs]', map).forEach((t) => { const fs = +t.dataset.fs / s; t.setAttribute('font-size', fs.toFixed(2)); t.setAttribute('stroke-width', (fs * 0.28).toFixed(2)); });
     $$('.sun-g', map).forEach((g) => g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${Math.max(k, 0.25)}) translate(${-g.dataset.x} ${-g.dataset.y})`));
   }
   function circle(cls, lat, lon, r, extra = {}) {
@@ -220,6 +245,7 @@
     $('#zoom-in').onclick = () => zoomAt(1.5);
     $('#zoom-out').onclick = () => zoomAt(1 / 1.5);
     $('#zoom-reset').onclick = () => setView(0, 0, W);
+    new ResizeObserver(() => scaleMarkers()).observe(map);
     $('#toggle-rx').onclick = (e) => { e.currentTarget.classList.toggle('on'); $('.atlas').classList.toggle('no-rx'); };
   }
 
@@ -672,6 +698,7 @@
   // ---------------------------------------------------------------- playback
   let logTimer = 0;
   async function playStation(s) {
+    if (Drawer.open) Drawer.close();
     if (liveFor != null) { SDR.Live.stop(); liveFor = null; if (state.sw.sel && state.mode === 'shortwave') renderDetail(state.sw.sel); }
     state.current = s; Ether.init();
     setMedia(s.name, [s.state, s.country].filter(Boolean).join(', '));
@@ -895,7 +922,7 @@
   }
 
   function drawPaths(b) {
-    const g = $('#paths'); g.innerHTML = '';
+    const g = $('#paths'); g.innerHTML = ''; $('#label-layer').innerHTML = '';
     if (!b || b.lat == null) return;
     const tx = [b.lat, b.lon];
     const path = (pts, cls) => {
@@ -910,7 +937,25 @@
       for (let i = 1; i < hops; i++) { const [la, lo] = pts[Math.round((i / hops) * 80)]; g.appendChild(circle('hop', la, lo, 1.3)); }
     }
     path(Sky.greatCircle(tx, [state.home.lat, state.home.lon], 80), 'arc me');
+    // What is where: the transmitter, where it is beamed, and the receiver you hear it through.
+    const L = $('#label-layer'); L.innerHTML = '';
+    const label = (lat, lon, text, cls, dy) => {
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', px(lon).toFixed(1)); t.setAttribute('y', py(lat).toFixed(1));
+      t.setAttribute('dy', dy); t.setAttribute('text-anchor', 'middle'); t.setAttribute('class', 'map-label ' + cls);
+      t.dataset.fs = 12.5; t.textContent = text; L.appendChild(t);
+    };
+    L.appendChild(circle('tx-sel', b.lat, b.lon, 4.2));
+    L.appendChild(circle('ping', b.lat, b.lon, 4));
+    label(b.lat, b.lon, `${b.site || ituName(b.txc)}`, 'tx', '-1.1em');
+    if (tp) label(tp[0], tp[1], `→ ${targetLabel(b.target)}`, 'tg', '0.35em');
+    const rx = state.sw.rx;
+    if (rx && Number.isFinite(rx.lat)) label(rx.lat, rx.lon, `🎧 ${rx.callsign || rx.name}`, 'rxl', '1.8em');
     scaleMarkers();
+  }
+  function flyToBroadcast(b) {
+    const rx = state.sw.rx;
+    flyTo([b.lat != null ? [b.lat, b.lon] : null, targetPoint(b.target), rx ? [rx.lat, rx.lon] : null]);
   }
 
   function pickReceivers(b) {
@@ -941,7 +986,7 @@
     renderDetail(b); updateFav();
     if (SDR.Live.active && !fromDial && liveFor !== b.id) playLive(b); // new station from the list: best receiver for its target
     if (!fromDial) Dial.goto('k' + b.khz);
-    if (focus && b.lat != null) focusOn(b.lat, b.lon, 520);
+    if (!(fromDial && scan.on) && state.mode === 'shortwave') flyToBroadcast(b);
     setHash({ sw: b.khz });
   }
 
@@ -1034,6 +1079,7 @@
 
   async function playLive(b, rx = state.sw.rx) {
     const req = ++liveReq;
+    if (Drawer.open) Drawer.close();
     if (!state.sw.rxPinned && liveChoices(b).length > 1) {
       Player.stop(); SDR.Live.stop(); clearTimeout(logTimer); liveFor = b.id;
       document.body.classList.add('tuning'); document.body.classList.remove('playing');
@@ -1060,6 +1106,7 @@
     document.body.classList.remove('tuning'); document.body.classList.add('playing');
     document.title = `${fmtKhz(b.khz)} ${b.station} · Skywave`;
     liveMeta(); armLiveLog(b, rx); setMedia(b.station, `${fmtKhz(b.khz)} · live via ${rx.callsign || rx.name}`);
+    if (state.mode === 'shortwave' && !scan.on) flyToBroadcast(b);
     if (state.sw.sel) renderDetail(state.sw.sel);
   }
   SDR.Live.on('state', (s, info) => {
@@ -1128,6 +1175,7 @@
       const snr = median(scan.samples.slice(Math.floor(scan.samples.length / 3)));
       if (snr < SCAN_MIN_SNR) continue;
       $('#np-meta').textContent = `Scanning · holding ${fmtKhz(b.khz)} — ${Math.round(snr)} dB above noise`;
+      flyToBroadcast(b);
       for (let t = 0, weak = 0; t < SCAN_DWELL_MS && req === scan.req; t += 1000) {
         await scanWait(1000, req);
         const recent = scan.samples.slice(-10);
@@ -1156,9 +1204,7 @@
     if (SECURE && !/^https:\/\//i.test(url)) return; // the secure site never sends anyone to an insecure page
     stopPlayback();
     if (b) addLog({ type: 'sw', id: b.id, khz: b.khz, name: b.station, iso: b.iso, lng: b.lng, target: b.target, rx: k.name });
-    $('#sdr-frame').src = url; $('#sdr-pop').href = url;
-    $('#sdr-title').textContent = `${k.name || 'WebSDR'}${b ? ' · ' + fmtKhz(b.khz) + ' · ' + b.station : ''} — click inside the receiver to start audio`;
-    $('#sdr-drawer').hidden = false;
+    Drawer.show(url, `${k.name || 'WebSDR'}${b ? ' · ' + fmtKhz(b.khz) + ' · ' + b.station : ''}`);
   }
 
   function wireShortwave() {
@@ -1186,7 +1232,7 @@
       if (full) { const r = SDR.Receivers.list.find((x) => x.host === full.dataset.full); if (r) { e.preventDefault(); openReceiver({ name: `${r.callsign || r.name} · ${r.loc || r.cc}` }, b, uberUrl(r, b)); } return; }
       if (rx && !SECURE) { e.preventDefault(); openReceiver(state.kiwi[+rx.dataset.rx], b); return; }
       if (e.target.closest('[data-twente]') && !SECURE) { e.preventDefault(); openReceiver({ name: 'University of Twente WebSDR' }, b, twenteUrl(b)); return; }
-      if (e.target.closest('[data-close-detail]')) { state.sw.sel = null; $('#sw-detail').hidden = true; drawPaths(null); drawRx(); updateFav(); return; }
+      if (e.target.closest('[data-close-detail]')) { state.sw.sel = null; $('#sw-detail').hidden = true; drawPaths(null); $('#label-layer').innerHTML = ''; drawRx(); updateFav(); return; }
       if (e.target.closest('[data-stream]')) {
         const name = b.station.replace(/\b(R\.|Radio)\b/g, 'Radio');
         try {
@@ -1203,8 +1249,53 @@
       state.sw.rx = rx; state.sw.rxFor = b.id; state.sw.rxPinned = true;
       if (SDR.Live.active) playLive(b, rx); else renderDetail(b);
     });
-    $('#sdr-close').onclick = () => { $('#sdr-drawer').hidden = true; $('#sdr-frame').src = 'about:blank'; };
+    Drawer.wire();
   }
+
+  // ---------------------------------------------------------------- receiver drawer
+  // The receiver's own page in an iframe. Sizes: normal (resizable), min (just the bar; the
+  // receiver keeps playing) and max (the whole stage). Size and height are remembered.
+  const Drawer = {
+    el: $('#sdr-drawer'),
+    get open() { return !this.el.hidden; },
+    show(url, title) {
+      $('#sdr-frame').src = url; $('#sdr-pop').href = url; $('#sdr-title').textContent = title;
+      this.el.style.setProperty('--top-h', $('.top').offsetHeight + 'px');
+      this.size(store.get('drawerSize', 'normal') === 'max' ? 'max' : 'normal');
+      this.el.hidden = false;
+    },
+    close() { this.el.hidden = true; $('#sdr-frame').src = 'about:blank'; },
+    size(s) {
+      this.el.dataset.size = s;
+      if (s !== 'min') store.set('drawerSize', s);
+      $('#sdr-min').title = s === 'min' ? 'Restore' : 'Minimize — keeps playing';
+      $('#sdr-max').title = s === 'max' ? 'Restore size' : 'Expand';
+    },
+    toggleMin() { this.size(this.el.dataset.size === 'min' ? 'normal' : 'min'); },
+    wire() {
+      $('#sdr-close').onclick = () => this.close();
+      $('#sdr-min').onclick = () => this.toggleMin();
+      $('#sdr-head').onclick = () => this.toggleMin();
+      $('#sdr-max').onclick = () => this.size(this.el.dataset.size === 'max' ? 'normal' : 'max');
+      const saved = store.get('drawerH', null);
+      if (saved) this.el.style.setProperty('--sdr-h', saved + 'px');
+      const grip = $('#sdr-grip'); let y0 = null, h0 = 0;
+      grip.addEventListener('pointerdown', (e) => {
+        if (this.el.dataset.size !== 'normal') this.size('normal');
+        y0 = e.clientY; h0 = this.el.getBoundingClientRect().height;
+        this.el.classList.add('resizing'); grip.setPointerCapture(e.pointerId);
+      });
+      grip.addEventListener('pointermove', (e) => {
+        if (y0 == null) return;
+        this.el.style.setProperty('--sdr-h', clamp(h0 + (y0 - e.clientY), 160, innerHeight * 0.85) + 'px');
+      });
+      const up = () => {
+        if (y0 == null) return; y0 = null; this.el.classList.remove('resizing');
+        store.set('drawerH', Math.round(this.el.getBoundingClientRect().height));
+      };
+      grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+    },
+  };
 
   /** KiwiSDR receivers are plain-http, so they exist only in local mode (http:// or file://).
       The secure site never loads, shows or links them. */
@@ -1289,7 +1380,7 @@
     $$('.view').forEach((v) => (v.hidden = v.dataset.view !== m));
     legend(); updateFav();
     if (m === 'shortwave') { renderShortwave(true); if (!state.sw.sel) drawRx(); }
-    else { $('#tx-layer').innerHTML = ''; $('#rx-layer').innerHTML = ''; $('#paths').innerHTML = ''; }
+    else { $('#tx-layer').innerHTML = ''; $('#rx-layer').innerHTML = ''; $('#paths').innerHTML = ''; $('#label-layer').innerHTML = ''; }
     if (m === 'broadcast') renderBroadcast();
     if (m === 'logbook') { renderLog(); Dial.set(bcDialItems(), [], 'bc', state.current && state.current.id); }
   }
@@ -1345,7 +1436,7 @@
       const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
       if (e.key === 'Escape') {
         if (typing) { document.activeElement.blur(); return; }
-        if (!$('#sdr-drawer').hidden) { $('#sdr-close').click(); return; }
+        if (Drawer.open && Drawer.el.dataset.size !== 'min') { Drawer.size('min'); return; }
         if (pickingHome) { pickingHome = false; $('.atlas').classList.remove('picking'); return; }
         if (state.mode === 'broadcast' && state.country) goWorld();
         return;
