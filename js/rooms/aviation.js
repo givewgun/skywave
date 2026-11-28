@@ -718,9 +718,10 @@
         <p class="av-apt-meta">${esc([apt.city, apt.cc].filter(Boolean).join(', '))} · ${apt.size === 'L' ? 'Large hub' : 'Scheduled airport'}</p>
         ${freqHtml ? `<div class="av-freqs">${freqHtml}</div>` : '<p class="av-note">No VHF frequencies listed in OurAirports.</p>'}
         <div class="av-detail-actions">
-          <a class="btn" href="${esc(liveAtcUrl)}" target="_blank" rel="noopener">Listen on LiveATC ↗</a>
+          <a class="btn" href="${esc(liveAtcUrl)}" target="_blank" rel="noopener" title="Opens liveatc.net in a new tab">Listen on LiveATC <span class="av-ext">· new tab ↗</span></a>
+          <button type="button" class="btn ghost" data-go-hf>Play oceanic HF here</button>
         </div>
-        <p class="av-fine">Airport (VHF) radio isn't reachable through Skywave's shortwave receivers — LiveATC's own player only.</p>`;
+        <p class="av-fine">Tower, ground and approach use VHF (118–137 MHz), which only carries line-of-sight from the airport. Skywave's live receivers are shortwave (0–30 MHz), and LiveATC doesn't allow its feeds to be embedded, so airport audio opens on LiveATC. Long-haul flights over the oceans talk on shortwave, and those play right here.</p>`;
       return;
     }
 
@@ -963,6 +964,7 @@
 
     $('#av-detail', el).addEventListener('click', (e) => {
       if (e.target.closest('[data-close-detail]')) clearSelection();
+      else if (e.target.closest('[data-go-hf]')) setTab('hf');
     });
 
     $('#av-body', el).addEventListener('click', (e) => {

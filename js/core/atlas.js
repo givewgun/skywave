@@ -64,7 +64,7 @@
     const k = zoomK(), s = screenScale();
     $$('[data-r]', map).forEach((c) => c.setAttribute('r', (+c.dataset.r * Math.max(k, 0.18)).toFixed(2)));
     $$('[data-rpx]', map).forEach((c) => c.setAttribute('r', (+c.dataset.rpx / s).toFixed(3)));
-    $$('[data-fs]', map).forEach((t) => { const fs = +t.dataset.fs / s; t.setAttribute('font-size', fs.toFixed(2)); t.setAttribute('stroke-width', (fs * 0.28).toFixed(2)); });
+    $$('[data-fs]', map).forEach((t) => { const fs = +t.dataset.fs / s; t.setAttribute('font-size', fs.toPrecision(3)); t.setAttribute('stroke-width', (fs * 0.28).toPrecision(3)); });
     $$('[data-gs]', map).forEach((g) => g.setAttribute('transform', `translate(${g.dataset.gx} ${g.dataset.gy}) rotate(${g.dataset.gr}) scale(${(+g.dataset.gs / 24 / s).toFixed(4)})`));
     $$('.sun-g', map).forEach((g) => g.setAttribute('transform', `translate(${g.dataset.x} ${g.dataset.y}) scale(${Math.max(k, 0.25)}) translate(${-g.dataset.x} ${-g.dataset.y})`));
   }
@@ -91,7 +91,7 @@
   function scaleOne(n) {
     const s = screenScale();
     if (n.dataset.rpx) n.setAttribute('r', (+n.dataset.rpx / s).toFixed(3));
-    if (n.dataset.fs) { const fs = +n.dataset.fs / s; n.setAttribute('font-size', fs.toFixed(2)); n.setAttribute('stroke-width', (fs * 0.28).toFixed(2)); }
+    if (n.dataset.fs) { const fs = +n.dataset.fs / s; n.setAttribute('font-size', fs.toPrecision(3)); n.setAttribute('stroke-width', (fs * 0.28).toPrecision(3)); }
     if (n.dataset.gs) n.setAttribute('transform', `translate(${n.dataset.gx} ${n.dataset.gy}) rotate(${n.dataset.gr}) scale(${(+n.dataset.gs / 24 / s).toFixed(4)})`);
   }
   /** Remove every layer whose name starts with `prefix:` (a room leaving). */
