@@ -27,7 +27,7 @@
   const shapes = new Map(); // cc -> [path]
   const layers = new Map(); // name -> layer
   const handlers = { click: [], hover: [] };
-  let maxZoom = 10, picking = null, flyAnim = 0, viewT = 0;
+  let maxZoom = 10, picking = null, flyAnim = 0, viewT = 0, silent = false;
 
   // ---------------------------------------------------------------- drawing helpers
   const svg = (tag, attrs = {}, data = {}) => {
@@ -99,6 +99,7 @@
     vb.w = w; vb.h = h; vb.x = clamp(x, 0, W - w); vb.y = clamp(y, 0, H - h);
     map.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
     scaleMarkers();
+    if (silent) return; // programmatic move (e.g. following an aircraft): rooms asked not to be told
     clearTimeout(viewT); viewT = setTimeout(() => bus.emit('atlas:view', view()), 180);
   }
   function zoomAt(f, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2) {
@@ -118,18 +119,21 @@
     animateTo({ x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - (w * H / W) / 2, w });
   }
   /** Centre on a point with a given view width in degrees of longitude. */
-  function lookAt(lat, lon, degWide = 70, animate = true) {
+  function lookAt(lat, lon, degWide = 70, animate = true, opts = {}) {
     const w = clamp((degWide / 360) * W, W / maxZoom, W);
     const to = { x: px(lon) - w / 2, y: py(lat) - (w * H / W) / 2, w };
-    if (animate) animateTo(to); else setView(to.x, to.y, to.w);
+    if (animate) animateTo(to, opts); else { silent = !!opts.silent; setView(to.x, to.y, to.w); silent = false; }
   }
-  function animateTo(to) {
+  /** opts.silent: don't emit 'atlas:view' for this move (the room moved the map itself). */
+  function animateTo(to, opts = {}) {
     const from = { ...vb }, t0 = performance.now();
     const dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 700;
     cancelAnimationFrame(flyAnim);
     const step = (t) => {
       const k = dur ? clamp((t - t0) / dur, 0, 1) : 1, e = 1 - Math.pow(1 - k, 3);
+      silent = !!opts.silent;
       setView(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, from.w + (to.w - from.w) * e);
+      silent = false;
       if (k < 1) flyAnim = requestAnimationFrame(step);
     };
     flyAnim = requestAnimationFrame(step);

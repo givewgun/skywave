@@ -45,7 +45,9 @@
 
   /** Load a classic script once (data files, optional libraries). Resolves when it has run. */
   const loaded = new Map();
+  const VERSION = ((document.querySelector('script[src*="js/core/util.js"]') || {}).src || '').match(/[?&]v=([^&#]+)/);
   function loadScript(src) {
+    if (VERSION && !/[?]/.test(src)) src += '?v=' + VERSION[1]; // same cache-busting as the static tags
     if (!loaded.has(src)) loaded.set(src, new Promise((res, rej) => {
       const s = document.createElement('script'); s.src = src;
       s.onload = () => res(); s.onerror = () => { loaded.delete(src); s.remove(); rej(new Error('failed to load ' + src)); };

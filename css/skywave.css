@@ -113,7 +113,7 @@ body[data-mode='broadcast'] #map .country.has:hover { fill: color-mix(in srgb, #
 .rx:hover { fill-opacity: 1; }
 .rx.pick { fill-opacity: 1; stroke: var(--cyan); stroke-width: 1; stroke-opacity: 0.6; vector-effect: non-scaling-stroke; }
 .rx.busy { fill: var(--dim); }
-.atlas.no-rx #rx-layer { display: none; }
+.atlas.no-rx [data-layer$=":rx"] { display: none; }
 .pin { fill: none; stroke: var(--amber-2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .pin-core { fill: var(--amber-2); }
 .ping { fill: none; stroke: var(--amber); vector-effect: non-scaling-stroke; animation: ping 2.4s ease-out infinite; transform-box: fill-box; transform-origin: center; }

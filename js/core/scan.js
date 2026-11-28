@@ -7,6 +7,7 @@
        items: [{ khz, mode, bw?, entry, onStep() }],   // onStep: update the room's UI for this item
        pickRx: (item) => rx,                           // receiver to use if nothing is live yet
        startIndex, label,                              // label: what we're scanning, for the toast
+       forcePickRx: false,                             // true: use pickRx even if a receiver is already live
        probeMs: 2800, dwellMs: 15000, minSnr: 6, fadeSnr: 3,
        onHold(item, snr) {},                           // a station came through
      })
@@ -41,7 +42,7 @@
     Scan.stop();
     const my = ++Scan.req; Scan.on = true; Scan.opts = opts; bus.emit('scan:state', true);
     let i = Math.max(0, opts.startIndex || 0) % items.length;
-    if (!S.player.live) {
+    if (!S.player.live || opts.forcePickRx) {
       const first = items[i];
       const rx = opts.pickRx && opts.pickRx(first);
       if (!rx) { Scan.stop(); toast('No live receiver is free right now.'); return; }
